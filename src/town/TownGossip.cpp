@@ -5,6 +5,9 @@
 #include <stdlib.h>
 
 #include "audio/GameAudio.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#endif
 #include "core/TextFormat.h"
 #include "game/CityQueries.h"
 #include "game/EventLog.h"
@@ -478,6 +481,9 @@ int ChooseTavernPerson(int command)
         selected = command - TC_Person;
     }
     int result;
+#ifdef PIRATES_VOICE
+    VoiceBoxScope voice(true);  // hibachirat-pirates: the bartender tells the room's gossip, once
+#endif
 #ifdef PIRATES_MODERN
     // The pad's legend (ui/PadLegend.h, D37); the people are in a row, left to right.
     PadLegendScope legend(NULL);

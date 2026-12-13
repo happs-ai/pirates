@@ -14,7 +14,8 @@
 //                      box's first named speaker, and its line keys are prefixed "<speaker>/"
 //   <fmt>~<v1>|<v2>    a whole-line clip for these token values (lowercased, spaces as _, @PCNAME left out);
 //                      tried before the pieces
-//   <fmt>.<n>          the clip for the format's n-th piece (pieces: the text between @TOKENs, and the tokens)
+//   <fmt>.<n>          the clip for the format's n-th piece (pieces: the text between @TOKENs, and the tokens);
+//                      "-" for a token piece the line does not say (its value clip is skipped)
 //   <spk>.<TOKEN>.<v>  the clip for a token's value in that voice, v lowercased, e.g. governor.RANK.captain
 //   <spk>.WORD.<w>     number words (one..nineteen, twenty..ninety, hundred, thousand) for an @NUM with no clip
 // <fmt> is the FNV-1a 32 of the format string as 8 lower-case hex digits. Any key may be followed by "@n<nation>"
@@ -28,10 +29,11 @@ void VoiceRecordText(const char* output, const char* format, const char* text, b
 // audio/SoundNames: true while a voiced box is up, so the speaker's stock vocal is not played over it.
 bool VoiceIsSpeaking();
 
-// ui/MessageBox: plays the box's voice for as long as the scope lasts.
+// ui/MessageBox: plays the box's voice for as long as the scope lasts. once: a text shown again and again (the
+// tavern's room, town/TownGossip ChooseTavernPerson) is not said twice in a row.
 class VoiceBoxScope {
 public:
-    VoiceBoxScope();
+    explicit VoiceBoxScope(bool once = false);
     ~VoiceBoxScope();
 
 private:

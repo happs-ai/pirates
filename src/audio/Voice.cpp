@@ -66,6 +66,7 @@ std::string Escaped(const char* s) {
 
 HSAMPLE s_voiceSample = NULL;
 bool s_voiceBoxUp = false;  // a voiced box is open
+std::string s_voiceOnceSaid;  // the clips a "once" scope played last
 std::vector<unsigned char> s_voiceWav;
 
 unsigned int Fnv1a(const char* s) {
@@ -144,11 +145,12 @@ int ScoreValue(const std::string& token, const std::string& value, void* context
 }
 
 bool IsFiller(char c) {
-    return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == ',' || c == '.' || c == '-' || c == ':';
+    return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == ',' || c == '.' || c == '-' || c == ':' ||
+           c == '!';
 }
 
 // Text equal apart from whitespace and list punctuation: WordWrap turns spaces into line breaks, and some boxes add
-// ", ", "\n- " and "." with strcat rather than through the formatter.
+// ", ", "\n- ", "." and "! " (the tavern's room) with strcat rather than through the formatter.
 bool SameIgnoringSpace(const char* a, const char* b) {
     for (;;) {
         while (IsFiller(*a)) {
@@ -363,7 +365,7 @@ void VoiceRecordText(const char* output, const char* format, const char* text, b
     part.text[VOICE_TEXT_SIZE - 1] = '\0';
 }
 
-VoiceBoxScope::VoiceBoxScope() : m_playing(false) {
+VoiceBoxScope::VoiceBoxScope(bool once) : m_playing(false) {
     int count = s_voicePartCount;
     bool overflowed = s_voicePartsOverflowed;
     s_voicePartCount = 0;  // a box uses its text once
@@ -444,6 +446,14 @@ VoiceBoxScope::VoiceBoxScope() : m_playing(false) {
         for (size_t k = 0; k < pieces.size(); k++) {
             char index[16];
             sprintf(index, ".%d", (int)k);
+            if (pieces[k].token) {
+                // "-": a token the spoken line leaves out, though the speaker has clips for it.
+                const std::string* silent = Lookup(prefix + hex + index, nation);
+                if (silent != NULL && *silent == "-") {
+                    VoiceLog("    piece @%s silent\n", pieces[k].text.c_str());
+                    continue;
+                }
+            }
             std::string key = pieces[k].token ? *speaker + "." + pieces[k].text + "." + Lower(values[k])
                                               : prefix + hex + index;
             const std::string* file = Lookup(key, nation);
@@ -473,6 +483,19 @@ VoiceBoxScope::VoiceBoxScope() : m_playing(false) {
     }
     if (files.empty()) {
         return;
+    }
+    if (once) {
+        // Compared by what would be said, so a change elsewhere in the text ("Your inquiries here are completed.")
+        // does not repeat it.
+        std::string said;
+        for (size_t i = 0; i < files.size(); i++) {
+            said += files[i] + "|";
+        }
+        if (said == s_voiceOnceSaid) {
+            VoiceLog("  said already\n");
+            return;
+        }
+        s_voiceOnceSaid = said;
     }
 
     // Join the clips into one in-memory .wav, after a lead-in of silence.
