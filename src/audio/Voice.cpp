@@ -246,36 +246,44 @@ bool RecoverValues(const std::vector<Piece>& pieces, const char* text, std::vect
     return bestScore >= 0;
 }
 
-// "1500" -> one thousand five hundred: the words of a number up to 999,999, for voices that have them.
-void NumberWords(long n, std::vector<std::string>* out) {
+// 0..99 in words, "fifty-eight".
+std::string Under100(long n) {
     static const char* const ones[] = {"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
                                        "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
                                        "seventeen", "eighteen", "nineteen"};
     static const char* const tens[] = {"", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty",
                                        "ninety"};
+    if (n < 20) {
+        return ones[n];
+    }
+    return std::string(tens[n / 10]) + (n % 10 != 0 ? std::string("-") + ones[n % 10] : std::string());
+}
+
+// "1558" -> one_thousand, five_hundred, fifty-eight: a number up to 999,999 in the chunks voices have clips for
+// (said as one, they run together better than word by word). A chunk with no clip is said word by word.
+void NumberChunks(long n, std::vector<std::string>* out) {
     if (n >= 1000) {
-        NumberWords(n / 1000, out);
-        out->push_back("thousand");
+        long thousands = n / 1000;
+        if (thousands < 100) {
+            out->push_back(Under100(thousands) + "_thousand");
+        } else {
+            NumberChunks(thousands, out);
+            out->push_back("thousand");
+        }
         n %= 1000;
         if (n == 0) {
             return;
         }
     }
     if (n >= 100) {
-        out->push_back(ones[n / 100]);
-        out->push_back("hundred");
+        out->push_back(Under100(n / 100) + "_hundred");
         n %= 100;
         if (n == 0) {
             return;
         }
     }
-    if (n >= 20) {
-        out->push_back(tens[n / 10]);
-        if (n % 10 != 0) {
-            out->push_back(ones[n % 10]);
-        }
-    } else if (n > 0 || out->empty()) {
-        out->push_back(ones[n]);
+    if (n > 0 || out->empty()) {
+        out->push_back(Under100(n));
     }
 }
 
@@ -469,12 +477,27 @@ VoiceBoxScope::VoiceBoxScope(bool once) : m_playing(false) {
                     }
                 }
                 if (!digits.empty() && digits.size() <= 6) {
-                    std::vector<std::string> words;
-                    NumberWords(atol(digits.c_str()), &words);
-                    for (size_t w = 0; w < words.size(); w++) {
-                        const std::string* wordFile = Lookup(*speaker + ".WORD." + words[w], nation);
-                        if (wordFile != NULL) {
-                            files.push_back(*wordFile);
+                    std::vector<std::string> chunks;
+                    NumberChunks(atol(digits.c_str()), &chunks);
+                    for (size_t c = 0; c < chunks.size(); c++) {
+                        const std::string* chunkFile = Lookup(*speaker + ".WORD." + chunks[c], nation);
+                        if (chunkFile != NULL) {
+                            files.push_back(*chunkFile);
+                            continue;
+                        }
+                        // Word by word: "fifty-eight" -> fifty, eight.
+                        const std::string& chunk = chunks[c];
+                        for (size_t start = 0; start < chunk.size();) {
+                            size_t end = chunk.find_first_of("_-", start);
+                            if (end == std::string::npos) {
+                                end = chunk.size();
+                            }
+                            const std::string* wordFile =
+                                Lookup(*speaker + ".WORD." + chunk.substr(start, end - start), nation);
+                            if (wordFile != NULL) {
+                                files.push_back(*wordFile);
+                            }
+                            start = end + 1;
                         }
                     }
                 }

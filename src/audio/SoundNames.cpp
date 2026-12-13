@@ -601,10 +601,10 @@ void AudioManager::PlaySoundByName(bool queued, const char* name, NiPoint3 posit
             return;
         }
 #ifdef PIRATES_VOICE
-        // hibachirat-pirates: a voiced box speaks for the bartender, the barmaid and the captain of the guard; drop their
-        // stock vocal (the recruits' and the traveller's stay).
-        if (VoiceIsSpeaking() &&
-            (_strnicmp(name, "BT_", 3) == 0 || _strnicmp(name, "BM_", 3) == 0 || _strnicmp(name, "Capt_", 5) == 0)) {
+        // hibachirat-pirates: a voiced box speaks for the bartender, the barmaid, the captain of the guard and the
+        // mysterious traveller; drop their stock vocal (the recruits' muttering stays).
+        if (VoiceIsSpeaking() && (_strnicmp(name, "BT_", 3) == 0 || _strnicmp(name, "BM_", 3) == 0 ||
+                                  _strnicmp(name, "Capt_", 5) == 0 || _strnicmp(name, "MS_", 3) == 0)) {
             return;
         }
 #endif

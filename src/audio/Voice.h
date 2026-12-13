@@ -17,7 +17,8 @@
 //   <fmt>.<n>          the clip for the format's n-th piece (pieces: the text between @TOKENs, and the tokens);
 //                      "-" for a token piece the line does not say (its value clip is skipped)
 //   <spk>.<TOKEN>.<v>  the clip for a token's value in that voice, v lowercased, e.g. governor.RANK.captain
-//   <spk>.WORD.<w>     number words (one..nineteen, twenty..ninety, hundred, thousand) for an @NUM with no clip
+//   <spk>.WORD.<w>     numbers, for an @NUM with no clip, in chunks: 0..99 ("fifty-eight"), "<1..9>_hundred",
+//                      "<1..99>_thousand"; a missing chunk is said by its words ("fifty", "eight", "hundred")
 // <fmt> is the FNV-1a 32 of the format string as 8 lower-case hex digits. Any key may be followed by "@n<nation>"
 // (eNation of the town last visited), which is tried first. Clips are PCM .wav, all in one format.
 
