@@ -1,4 +1,7 @@
 #include "core/TextFormat.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#endif
 
 #include <locale.h>
 #include <new>
@@ -310,6 +313,9 @@ char* TextFormatter::FormatV(const char* format, va_list args, bool append) {
         result = out;
     }
     OnTextFormatted(result);
+#ifdef PIRATES_VOICE
+    VoiceRecordText(m_output, format, result->m_chars, append);
+#endif
     if (m_output != NULL) {
         if (append) {
             strncat(m_output, result->m_chars, m_outputSize - strlen(m_output) - 1);

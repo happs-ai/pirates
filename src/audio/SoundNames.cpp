@@ -4,6 +4,9 @@
 
 #include "audio/AudioDefines.h"
 #include "audio/AudioScripts.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#endif
 #include "duel/Duel.h"
 #include "game/GameGlobals.h"
 #include "game/GameTypes.h"
@@ -473,6 +476,12 @@ void AudioManager::PlaySoundByName(bool queued, const char* name, NiPoint3 posit
         } else {
             return;
         }
+#ifdef PIRATES_VOICE
+        // hibachirat-pirates: a voiced box speaks for the governor and his daughter; drop their stock vocal.
+        if ((handle == &g_governorSpeech || handle == &g_daughterSpeech) && VoiceIsSpeaking()) {
+            return;
+        }
+#endif
         PlaySound2D(queued, script, -1, -1, -1, -1, handle, -1.0f);
     } else if (context >= SC_Tavern && context <= SC_TavernStrange) {
         int script;
@@ -624,6 +633,9 @@ void AudioManager::PlaySoundByName(bool queued, const char* name, NiPoint3 posit
         } else if (SoundNameIs(name, "Merch_PCRecvs")) {
             PlaySound2D(queued, S2D_Carib_MShipMerchPCRecvs, -1, -1, -1, nation, &g_merchantSpeech, -1.0f);
         } else if (SoundNameIs(name, "Gov_Mayor")) {
+#ifdef PIRATES_VOICE
+            if (!VoiceIsSpeaking())
+#endif
             PlaySound2D(queued, S2D_MansionGov_GovMayor, -1, -1, -1, nation, &g_governorSpeech, -1.0f);
         } else if (SoundNameIs(name, "Clothes_1")) {
             PlaySound2D(queued, S2D_Mansion_GovClothes1, -1, -1, -1, -1, NULL, -1.0f);

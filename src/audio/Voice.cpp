@@ -1,0 +1,538 @@
+#include "audio/Voice.h"
+
+#ifdef PIRATES_VOICE
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "audio/AudioSystem.h"
+#include "game/GameGlobals.h"
+
+namespace {
+
+enum {
+    VOICE_MAX_PARTS = 16,
+    VOICE_FORMAT_SIZE = 1024,
+    VOICE_TEXT_SIZE = 2048,
+    VOICE_LEAD_IN_MS = 250,  // a breath before the line starts
+};
+
+struct VoicePart {
+    char format[VOICE_FORMAT_SIZE];
+    char text[VOICE_TEXT_SIZE];
+};
+
+VoicePart s_voiceParts[VOICE_MAX_PARTS];
+int s_voicePartCount = 0;
+bool s_voicePartsOverflowed = false;
+
+bool s_voiceLoaded = false;
+std::string s_voiceDir;
+std::unordered_map<std::string, std::string> s_voiceManifest;
+
+FILE* s_voiceLog = NULL;  // Assets/voice/voice.log, when Assets/voice/debug.txt exists
+
+void VoiceLog(const char* fmt, ...) {
+    if (s_voiceLog == NULL) {
+        return;
+    }
+    va_list args;
+    va_start(args, fmt);
+    vfprintf(s_voiceLog, fmt, args);
+    va_end(args);
+    fflush(s_voiceLog);
+}
+
+std::string Escaped(const char* s) {
+    std::string out;
+    for (; *s != '\0'; s++) {
+        if (*s == '\n') {
+            out += "\\n";
+        } else {
+            out += *s;
+        }
+    }
+    return out;
+}
+
+HSAMPLE s_voiceSample = NULL;
+bool s_voiceBoxUp = false;  // a voiced box is open
+std::vector<unsigned char> s_voiceWav;
+
+unsigned int Fnv1a(const char* s) {
+    unsigned int h = 2166136261u;
+    for (; *s != '\0'; s++) {
+        h ^= (unsigned char)*s;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+bool IsTokenChar(char c) {
+    return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+void LoadManifest() {
+    s_voiceLoaded = true;
+    char exe[MAX_PATH];
+    DWORD n = GetModuleFileNameA(NULL, exe, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) {
+        return;
+    }
+    char* slash = strrchr(exe, '\\');
+    if (slash != NULL) {
+        slash[1] = '\0';
+    }
+    s_voiceDir = std::string(exe) + "Assets\\voice\\";
+    FILE* debug = fopen((s_voiceDir + "debug.txt").c_str(), "rb");
+    if (debug != NULL) {
+        fclose(debug);
+        s_voiceLog = fopen((s_voiceDir + "voice.log").c_str(), "a");
+    }
+    FILE* f = fopen((s_voiceDir + "manifest.tsv").c_str(), "rb");
+    if (f == NULL) {
+        return;
+    }
+    char line[1024];
+    while (fgets(line, sizeof(line), f) != NULL) {
+        char* end = line + strcspn(line, "\r\n");
+        *end = '\0';
+        if (line[0] == '#' || line[0] == '\0') {
+            continue;
+        }
+        char* tab = strchr(line, '\t');
+        if (tab == NULL) {
+            continue;
+        }
+        *tab = '\0';
+        s_voiceManifest[line] = tab + 1;
+    }
+    fclose(f);
+    VoiceLog("--- manifest: %d entries\n", (int)s_voiceManifest.size());
+}
+
+const std::string* Lookup(const std::string& key, int nation) {
+    char suffix[16];
+    sprintf(suffix, "@n%d", nation);
+    std::unordered_map<std::string, std::string>::const_iterator it = s_voiceManifest.find(key + suffix);
+    if (it == s_voiceManifest.end()) {
+        it = s_voiceManifest.find(key);
+    }
+    return it == s_voiceManifest.end() ? NULL : &it->second;
+}
+
+struct ScoreContext {
+    const std::string* speaker;
+    int nation;
+};
+
+std::string Lower(std::string s);
+
+// A token value scores 1 when the speaker has a clip for it.
+int ScoreValue(const std::string& token, const std::string& value, void* context) {
+    const ScoreContext* c = (const ScoreContext*)context;
+    return Lookup(*c->speaker + "." + token + "." + Lower(value), c->nation) != NULL ? 1 : 0;
+}
+
+bool IsFiller(char c) {
+    return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == ',' || c == '.' || c == '-' || c == ':';
+}
+
+// Text equal apart from whitespace and list punctuation: WordWrap turns spaces into line breaks, and some boxes add
+// ", ", "\n- " and "." with strcat rather than through the formatter.
+bool SameIgnoringSpace(const char* a, const char* b) {
+    for (;;) {
+        while (IsFiller(*a)) {
+            a++;
+        }
+        while (IsFiller(*b)) {
+            b++;
+        }
+        if (*a != *b) {
+            return false;
+        }
+        if (*a == '\0') {
+            return true;
+        }
+        a++;
+        b++;
+    }
+}
+
+struct Piece {
+    bool token;
+    std::string text;  // the literal, or the token's name
+};
+
+std::vector<Piece> SplitFormat(const char* format) {
+    std::vector<Piece> pieces;
+    std::string literal;
+    for (const char* p = format; *p != '\0';) {
+        if (*p == '@' && IsTokenChar(p[1])) {
+            pieces.push_back(Piece{false, literal});
+            literal.clear();
+            const char* start = ++p;
+            while (IsTokenChar(*p)) {
+                p++;
+            }
+            pieces.push_back(Piece{true, std::string(start, p)});
+        } else {
+            literal += *p++;
+        }
+    }
+    pieces.push_back(Piece{false, literal});
+    return pieces;
+}
+
+// The token values, recovered by walking the text past each literal. A value can contain the literal that follows
+// it ("@ANATIONALITY @SHIPTYPE" -> "a Spanish" + "Coastal Barque", split at a space), so every split is tried and
+// the one whose values score best (have clips) wins. False when no split fits the text.
+typedef int (*ValueScorer)(const std::string& token, const std::string& value, void* context);
+
+void SplitValues(const std::vector<Piece>& pieces, size_t i, const char* p, std::vector<std::string>* values,
+                 int score, ValueScorer scorer, void* context, int* bestScore, std::vector<std::string>* best,
+                 int* budget) {
+    if (--*budget < 0) {
+        return;
+    }
+    for (; i < pieces.size() && !pieces[i].token; i++) {
+        size_t len = pieces[i].text.size();
+        if (strncmp(p, pieces[i].text.c_str(), len) != 0) {
+            return;
+        }
+        p += len;
+    }
+    if (i == pieces.size()) {
+        if (*p == '\0' && score > *bestScore) {
+            *bestScore = score;
+            *best = *values;
+        }
+        return;
+    }
+    const std::string& next = pieces[i + 1].text;  // a token is always followed by a literal, maybe empty
+    if (next.empty()) {
+        // Followed by another token or the end: try every length, longest first.
+        for (size_t n = strlen(p) + 1; n-- > 0;) {
+            (*values)[i] = std::string(p, n);
+            SplitValues(pieces, i + 1, p + n, values, score + scorer(pieces[i].text, (*values)[i], context), scorer,
+                        context, bestScore, best, budget);
+        }
+        return;
+    }
+    for (const char* end = strstr(p, next.c_str()); end != NULL; end = strstr(end + 1, next.c_str())) {
+        (*values)[i] = std::string(p, end);
+        SplitValues(pieces, i + 1, end, values, score + scorer(pieces[i].text, (*values)[i], context), scorer,
+                    context, bestScore, best, budget);
+    }
+}
+
+bool RecoverValues(const std::vector<Piece>& pieces, const char* text, std::vector<std::string>* values,
+                   ValueScorer scorer, void* context) {
+    std::vector<std::string> work(pieces.size());
+    int bestScore = -1;
+    int budget = 4096;
+    SplitValues(pieces, 0, text, &work, 0, scorer, context, &bestScore, values, &budget);
+    return bestScore >= 0;
+}
+
+// "1500" -> one thousand five hundred: the words of a number up to 999,999, for voices that have them.
+void NumberWords(long n, std::vector<std::string>* out) {
+    static const char* const ones[] = {"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+                                       "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+                                       "seventeen", "eighteen", "nineteen"};
+    static const char* const tens[] = {"", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty",
+                                       "ninety"};
+    if (n >= 1000) {
+        NumberWords(n / 1000, out);
+        out->push_back("thousand");
+        n %= 1000;
+        if (n == 0) {
+            return;
+        }
+    }
+    if (n >= 100) {
+        out->push_back(ones[n / 100]);
+        out->push_back("hundred");
+        n %= 100;
+        if (n == 0) {
+            return;
+        }
+    }
+    if (n >= 20) {
+        out->push_back(tens[n / 10]);
+        if (n % 10 != 0) {
+            out->push_back(ones[n % 10]);
+        }
+    } else if (n > 0 || out->empty()) {
+        out->push_back(ones[n]);
+    }
+}
+
+std::string Lower(std::string s) {
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] >= 'A' && s[i] <= 'Z') {
+            s[i] = (char)(s[i] - 'A' + 'a');
+        } else if (s[i] == ' ') {
+            s[i] = '_';
+        }
+    }
+    return s;
+}
+
+struct WavPcm {
+    unsigned char fmt[16];
+    std::vector<unsigned char> data;
+};
+
+bool ReadWav(const std::string& path, WavPcm* out) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (f == NULL) {
+        return false;
+    }
+    unsigned char header[12];
+    bool ok = fread(header, 1, 12, f) == 12 && memcmp(header, "RIFF", 4) == 0 && memcmp(header + 8, "WAVE", 4) == 0;
+    bool haveFmt = false, haveData = false;
+    while (ok && !haveData) {
+        unsigned char chunk[8];
+        if (fread(chunk, 1, 8, f) != 8) {
+            break;
+        }
+        unsigned int size = chunk[4] | (chunk[5] << 8) | (chunk[6] << 16) | ((unsigned int)chunk[7] << 24);
+        if (memcmp(chunk, "fmt ", 4) == 0 && size >= 16) {
+            ok = fread(out->fmt, 1, 16, f) == 16 && fseek(f, (long)(size - 16 + (size & 1)), SEEK_CUR) == 0;
+            haveFmt = ok;
+        } else if (memcmp(chunk, "data", 4) == 0) {
+            out->data.resize(size);
+            ok = fread(out->data.data(), 1, size, f) == size;
+            haveData = ok;
+        } else {
+            ok = fseek(f, (long)(size + (size & 1)), SEEK_CUR) == 0;
+        }
+    }
+    fclose(f);
+    // PCM only (format tag 1).
+    return haveFmt && haveData && out->fmt[0] == 1 && out->fmt[1] == 0;
+}
+
+void Put32(std::vector<unsigned char>* v, unsigned int x) {
+    for (int i = 0; i < 4; i++) {
+        v->push_back((unsigned char)(x >> (8 * i)));
+    }
+}
+
+void StopVoice() {
+    if (s_voiceSample != NULL) {
+        AIL_end_sample(s_voiceSample);
+        AIL_release_sample_handle(s_voiceSample);
+        s_voiceSample = NULL;
+    }
+    s_voiceWav.clear();
+}
+
+}  // namespace
+
+bool VoiceIsSpeaking() {
+    return s_voiceBoxUp;
+}
+
+void VoiceRecordText(const char* output, const char* format, const char* text, bool append) {
+    if (output != g_strBuffer || format == NULL || text == NULL) {
+        return;
+    }
+    if (!append) {
+        s_voicePartCount = 0;
+        s_voicePartsOverflowed = false;
+    }
+    if (s_voicePartCount >= VOICE_MAX_PARTS) {
+        s_voicePartsOverflowed = true;
+        return;
+    }
+    VoicePart& part = s_voiceParts[s_voicePartCount++];
+    strncpy(part.format, format, VOICE_FORMAT_SIZE - 1);
+    part.format[VOICE_FORMAT_SIZE - 1] = '\0';
+    strncpy(part.text, text, VOICE_TEXT_SIZE - 1);
+    part.text[VOICE_TEXT_SIZE - 1] = '\0';
+}
+
+VoiceBoxScope::VoiceBoxScope() : m_playing(false) {
+    int count = s_voicePartCount;
+    bool overflowed = s_voicePartsOverflowed;
+    s_voicePartCount = 0;  // a box uses its text once
+    s_voicePartsOverflowed = false;
+    if (count == 0 || overflowed) {
+        return;
+    }
+    if (!s_voiceLoaded) {
+        LoadManifest();
+    }
+    if (s_voiceManifest.empty() || !g_audioSystem.m_initialised || g_audioSystem.m_driver == NULL) {
+        return;
+    }
+    // Only the text that is in the box: the parts must make up g_strBuffer.
+    std::string joined;
+    for (int i = 0; i < count; i++) {
+        joined += s_voiceParts[i].text;
+    }
+    VoiceLog("box: %d parts\n  buffer: %s\n", count, Escaped(g_strBuffer).c_str());
+    if (!SameIgnoringSpace(joined.c_str(), g_strBuffer)) {
+        VoiceLog("  parts do not make up the buffer: %s\n", Escaped(joined.c_str()).c_str());
+        return;
+    }
+    int nation = g_lastCityVisited >= 0 && g_lastCityVisited < CITY_COUNT ? (int)g_cityStats[g_lastCityVisited].nation : -1;
+
+    std::vector<std::string> files;
+    std::string boxSpeaker;  // the first speaker named in the box; shared lines ("*") are said in that voice
+    for (int i = 0; i < count; i++) {
+        char hex[16];
+        sprintf(hex, "%08x", Fnv1a(s_voiceParts[i].format));
+        const std::string* named = Lookup(std::string("spk.") + hex, nation);
+        VoiceLog("  part %d fmt %s nation %d [%s] -> [%s] speaker %s\n", i, hex, nation,
+            Escaped(s_voiceParts[i].format).c_str(), Escaped(s_voiceParts[i].text).c_str(),
+            named != NULL ? named->c_str() : "(none)");
+        if (named == NULL) {
+            continue;
+        }
+        std::string speakerName = *named;
+        std::string prefix;
+        if (speakerName == "*") {
+            if (boxSpeaker.empty()) {
+                continue;
+            }
+            speakerName = boxSpeaker;
+            prefix = speakerName + "/";
+        } else if (boxSpeaker.empty()) {
+            boxSpeaker = speakerName;
+        }
+        const std::string* speaker = &speakerName;
+        std::vector<Piece> pieces = SplitFormat(s_voiceParts[i].format);
+        std::vector<std::string> values(pieces.size());
+        ScoreContext scoring = {&speakerName, nation};
+        if (!RecoverValues(pieces, s_voiceParts[i].text, &values, ScoreValue, &scoring)) {
+            VoiceLog("    token values not recovered\n");
+            continue;
+        }
+        for (size_t k = 0; k < pieces.size(); k++) {
+            if (pieces[k].token) {
+                VoiceLog("    @%s = [%s]\n", pieces[k].text.c_str(), values[k].c_str());
+            }
+        }
+        // A whole-line clip for these token values reads better than stitched pieces; the player's typed name is
+        // never spoken, so it is not part of the key.
+        std::string whole = prefix + hex + "~";
+        bool firstValue = true;
+        for (size_t k = 0; k < pieces.size(); k++) {
+            if (pieces[k].token && pieces[k].text != "PCNAME") {
+                whole += (firstValue ? "" : "|") + Lower(values[k]);
+                firstValue = false;
+            }
+        }
+        const std::string* wholeFile = Lookup(whole, nation);
+        VoiceLog("    whole %s -> %s\n", whole.c_str(), wholeFile != NULL ? wholeFile->c_str() : "(none)");
+        if (wholeFile != NULL) {
+            files.push_back(*wholeFile);
+            continue;
+        }
+        for (size_t k = 0; k < pieces.size(); k++) {
+            char index[16];
+            sprintf(index, ".%d", (int)k);
+            std::string key = pieces[k].token ? *speaker + "." + pieces[k].text + "." + Lower(values[k])
+                                              : prefix + hex + index;
+            const std::string* file = Lookup(key, nation);
+            VoiceLog("    piece %s -> %s\n", key.c_str(), file != NULL ? file->c_str() : "(none)");
+            if (file != NULL) {
+                files.push_back(*file);
+            } else if (pieces[k].token && pieces[k].text == "NUM") {
+                // A number with no clip of its own is said word by word.
+                std::string digits;
+                for (size_t c = 0; c < values[k].size(); c++) {
+                    if (values[k][c] >= '0' && values[k][c] <= '9') {
+                        digits += values[k][c];
+                    }
+                }
+                if (!digits.empty() && digits.size() <= 6) {
+                    std::vector<std::string> words;
+                    NumberWords(atol(digits.c_str()), &words);
+                    for (size_t w = 0; w < words.size(); w++) {
+                        const std::string* wordFile = Lookup(*speaker + ".WORD." + words[w], nation);
+                        if (wordFile != NULL) {
+                            files.push_back(*wordFile);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (files.empty()) {
+        return;
+    }
+
+    // Join the clips into one in-memory .wav, after a lead-in of silence.
+    WavPcm first;
+    std::vector<unsigned char> pcm;
+    for (size_t i = 0; i < files.size(); i++) {
+        WavPcm clip;
+        if (!ReadWav(s_voiceDir + files[i], &clip)) {
+            VoiceLog("  unreadable clip %s\n", files[i].c_str());
+            continue;
+        }
+        if (pcm.empty() && first.data.empty()) {
+            first.data.swap(clip.data);
+            memcpy(first.fmt, clip.fmt, 16);
+            unsigned int rate = first.fmt[4] | (first.fmt[5] << 8) | (first.fmt[6] << 16) | ((unsigned int)first.fmt[7] << 24);
+            unsigned int align = first.fmt[12] | (first.fmt[13] << 8);
+            pcm.assign((size_t)rate * VOICE_LEAD_IN_MS / 1000 * align, 0);
+            pcm.insert(pcm.end(), first.data.begin(), first.data.end());
+        } else if (memcmp(clip.fmt, first.fmt, 16) == 0) {
+            pcm.insert(pcm.end(), clip.data.begin(), clip.data.end());
+        } else {
+            VoiceLog("  clip %s is in another format, skipped\n", files[i].c_str());
+        }
+    }
+    if (pcm.empty()) {
+        return;
+    }
+    StopVoice();
+    s_voiceWav.reserve(44 + pcm.size());
+    s_voiceWav.insert(s_voiceWav.end(), (const unsigned char*)"RIFF", (const unsigned char*)"RIFF" + 4);
+    Put32(&s_voiceWav, (unsigned int)(36 + pcm.size()));
+    s_voiceWav.insert(s_voiceWav.end(), (const unsigned char*)"WAVEfmt ", (const unsigned char*)"WAVEfmt " + 8);
+    Put32(&s_voiceWav, 16);
+    s_voiceWav.insert(s_voiceWav.end(), first.fmt, first.fmt + 16);
+    s_voiceWav.insert(s_voiceWav.end(), (const unsigned char*)"data", (const unsigned char*)"data" + 4);
+    Put32(&s_voiceWav, (unsigned int)pcm.size());
+    s_voiceWav.insert(s_voiceWav.end(), pcm.begin(), pcm.end());
+
+    s_voiceSample = AIL_allocate_sample_handle(g_audioSystem.m_driver->m_digitalDriver);
+    if (s_voiceSample == NULL) {
+        s_voiceWav.clear();
+        return;
+    }
+    if (AIL_set_named_sample_file(s_voiceSample, ".wav", s_voiceWav.data(), (U32)s_voiceWav.size(), 0) == 0) {
+        StopVoice();
+        return;
+    }
+    VolumeChannel* channel = g_audioSystem.GetChannel(VC_Sound);
+    float volume = channel != NULL ? channel->GetVolume() : 1.0f;
+    AIL_set_sample_volume_pan(s_voiceSample, volume < 0.0f ? 0.0f : (volume > 1.0f ? 1.0f : volume), 0.5f);
+    AIL_start_sample(s_voiceSample);
+    m_playing = true;
+    s_voiceBoxUp = true;
+}
+
+VoiceBoxScope::~VoiceBoxScope() {
+    if (m_playing) {
+        StopVoice();
+        s_voiceBoxUp = false;
+    }
+}
+
+#endif

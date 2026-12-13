@@ -1,4 +1,7 @@
 #include "ui/MessageBox.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#endif
 
 #include <stdlib.h>
 #include <string.h>
@@ -455,6 +458,9 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
                    MessageBoxSceneFn drawScene, MessageBoxFrameFn onFrame, int defaultOption, bool playMusic,
                    bool noEscape)
 {
+#ifdef PIRATES_VOICE
+    VoiceBoxScope voice;  // hibachirat-pirates: speaks the box's text while it is up
+#endif
     HCURSOR waitCursor = g_hWaitCursor;
     if (waitCursor == NULL) {
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)

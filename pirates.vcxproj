@@ -186,7 +186,7 @@
       <StringPooling>true</StringPooling>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
-      <PreprocessorDefinitions>PIRATES_BUGFIX;PIRATES_MODERN;_HAS_EXCEPTIONS=0;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>PIRATES_BUGFIX;PIRATES_MODERN;PIRATES_VOICE;_HAS_EXCEPTIONS=0;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <!-- Unity files of at most 32 sources, one directory each, built in parallel. File-scope static names must be
            unique across translation units. -->
@@ -303,6 +303,10 @@
     <ClCompile Include="src\audio\AudioSystem.cpp" />
     <ClCompile Include="src\audio\SharedSoundData.cpp" />
     <ClCompile Include="src\audio\AudioDriver.cpp" />
+    <ClCompile Include="src\audio\Voice.cpp">
+      <!-- hibachirat-pirates: own TU, its helper names are generic -->
+      <IncludeInUnityFile>false</IncludeInUnityFile>
+    </ClCompile>
     <ClCompile Include="src\audio\Sound.cpp" />
     <ClCompile Include="src\audio\Sound3D.cpp" />
     <ClCompile Include="src\audio\GameAudio.cpp" />
@@ -454,6 +458,7 @@
     <ClInclude Include="src\audio\AudioControl.h" />
     <ClInclude Include="src\audio\AudioDefines.h" />
     <ClInclude Include="src\audio\AudioDriver.h" />
+    <ClInclude Include="src\audio\Voice.h" />
     <ClInclude Include="src\audio\AudioManager.h" />
     <ClInclude Include="src\audio\AudioQueue.h" />
     <ClInclude Include="src\audio\AudioScripts.h" />

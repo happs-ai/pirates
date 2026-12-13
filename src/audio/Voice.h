@@ -1,0 +1,43 @@
+#ifndef AUDIO_VOICE_H
+#define AUDIO_VOICE_H
+
+// Spoken dialogue (hibachirat-pirates, not the original's). Built only with PIRATES_VOICE.
+//
+// Every dialog box's text is made by g_textFormatter (core/TextFormat) and shown by ShowMessageBox
+// (ui/MessageBox). The formatter reports each format string and what it became; when a box opens, the box's
+// formats are looked up in Assets/voice/manifest.tsv and the clips found are joined and played on a sample of
+// their own, after the stock vocals, until the box closes. Lines with no clips stay silent.
+//
+// manifest.tsv, one "key<TAB>file" per line (file relative to Assets/voice/; '#' starts a comment):
+//   spk.<fmt>          the speaker of a format: a voice name, e.g. "governor" (no clip; required to voice it),
+//                      or "*" for a line several characters say (the logbook's events): it takes the voice of the
+//                      box's first named speaker, and its line keys are prefixed "<speaker>/"
+//   <fmt>~<v1>|<v2>    a whole-line clip for these token values (lowercased, spaces as _, @PCNAME left out);
+//                      tried before the pieces
+//   <fmt>.<n>          the clip for the format's n-th piece (pieces: the text between @TOKENs, and the tokens)
+//   <spk>.<TOKEN>.<v>  the clip for a token's value in that voice, v lowercased, e.g. governor.RANK.captain
+//   <spk>.WORD.<w>     number words (one..nineteen, twenty..ninety, hundred, thousand) for an @NUM with no clip
+// <fmt> is the FNV-1a 32 of the format string as 8 lower-case hex digits. Any key may be followed by "@n<nation>"
+// (eNation of the town last visited), which is tried first. Clips are PCM .wav, all in one format.
+
+#ifdef PIRATES_VOICE
+
+// core/TextFormat: a format string was expanded into the formatter's output.
+void VoiceRecordText(const char* output, const char* format, const char* text, bool append);
+
+// audio/SoundNames: true while a voiced box is up, so the speaker's stock vocal is not played over it.
+bool VoiceIsSpeaking();
+
+// ui/MessageBox: plays the box's voice for as long as the scope lasts.
+class VoiceBoxScope {
+public:
+    VoiceBoxScope();
+    ~VoiceBoxScope();
+
+private:
+    bool m_playing;
+};
+
+#endif
+
+#endif
