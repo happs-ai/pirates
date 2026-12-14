@@ -16,6 +16,10 @@
 
 #include "core/Angles.h"
 #include "core/Remarks.h"
+#ifdef PIRATES_VOICE
+#include "core/AssetIndex.h"
+#include "game/Challenge.h"
+#endif
 #include "game/GameGlobals.h"
 #include "platform/WinMain.h"
 #include "render/FShadowManager.h"
@@ -291,12 +295,45 @@ void SceneModel::SetZRotation(int angle) {
     SetPennantRotation(root, rotation);
 }
 
+#ifdef PIRATES_VOICE
+// hibachirat's mod: two more heads for a long career, past the game's last ("old", poor health). "fail" from the health
+// level that says failing (6: 18 years at sea with no Medicine, age 36), "eld" from level 8, past the one that
+// retires a captain when the plunder is divided (TownMenu's s_plunderAgeRetired, 7): age 42 for one who sails on
+// without dividing it. The same count as GetAgeLevel's, uncapped, so Medicine and the Challenge aging rate slow it
+// alike. Only when the file is there (Assets\mods): without it the game's own old head.
+static const char* PlayerHeadAge(int aging) {
+    if (aging != 2 || aging != g_player.aging) {
+        return g_headAgeNames[aging];
+    }
+    int level = GetAgingYears(g_elapsedYears) * 2
+                / ((g_playerSkill == PS_Medicine) * 2 + 6 + g_player.specialItems[IT_Medicine]);
+    char name[64];
+    if (level >= 8) {
+        sprintf(name, "Player_head_%s.dds", "eld");
+        if (AssetExists(name)) {
+            return "eld";
+        }
+    }
+    if (level >= 6) {
+        sprintf(name, "Player_head_%s.dds", "fail");
+        if (AssetExists(name)) {
+            return "fail";
+        }
+    }
+    return g_headAgeNames[aging];
+}
+#endif
+
 void DressPlayerModel(SceneModel* model, eRank rank, eNation nation, int aging) {
     model->GetRoot();
     char head[256];
     char gloss[256];
     char outfit[256];
+#ifdef PIRATES_VOICE
+    sprintf(head, "Player_head_%s.dds", PlayerHeadAge(aging));
+#else
     sprintf(head, "Player_head_%s.dds", g_ageSkins[aging]);
+#endif
     sprintf(outfit, "PC_%s_%c.dds", g_rankOutfitNames[rank], "SEFD"[nation]);
     sprintf(gloss, "%s_Gloss.dds", g_rankOutfitNames[rank]);
     ReplaceTexture(model->m_pRoot, "PC_rank:1", "", head);
@@ -415,7 +452,11 @@ void DressPlayerInRags(SceneModel* model, int aging) {
         model->GetRoot()->GetObjectByName("jailed_pc.nif") != NULL) {
         sprintf(head, "Player_head_%s_rags.dds", g_headAgeNames[aging]);
     } else {
+#ifdef PIRATES_VOICE
+        sprintf(head, "Player_head_%s.dds", PlayerHeadAge(aging));
+#else
         sprintf(head, "Player_head_%s.dds", g_headAgeNames[aging]);
+#endif
     }
     ReplaceTexture(model->m_pRoot, "Player_Character_01:1", "", head);
     ReplaceTexture(model->m_pRoot, "pc_armor:1", "", head);
