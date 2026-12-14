@@ -1,6 +1,13 @@
 #ifndef AUDIO_VOICE_H
 #define AUDIO_VOICE_H
 
+// PIRATES_VOICE is hibachirat's mod as a whole (voices, the player's ageing heads and health, enlarged pictures, cheats),
+// built on upstream's modern build and only with it: the project defines it in the PIRATES_MODERN configuration, never
+// in the matching build.
+#if defined(PIRATES_VOICE) && !defined(PIRATES_MODERN)
+#error PIRATES_VOICE (hibachirat-pirates) builds on PIRATES_MODERN
+#endif
+
 // Spoken dialogue (hibachirat-pirates, not the original's). Built only with PIRATES_VOICE.
 //
 // Every dialog box's text is made by g_textFormatter (core/TextFormat) and shown by ShowMessageBox
