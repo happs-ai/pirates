@@ -385,6 +385,10 @@ static bool HasSpeaker(const VoicePart* parts, int count) {
     return false;
 }
 
+bool VoiceHasLine() {
+    return !s_voicePartsOverflowed && HasSpeaker(s_voiceParts, s_voicePartCount);
+}
+
 static void Remember(const VoicePart* parts, int count) {
     if (count == 0 || !HasSpeaker(parts, count)) {
         return;

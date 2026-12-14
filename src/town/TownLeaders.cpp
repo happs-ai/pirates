@@ -110,6 +110,12 @@ static __forceinline void StopLeaderMusic()
 static __forceinline void PlayLeaderMusic(int track)
 {
     StopLeaderMusic();
+#ifdef PIRATES_VOICE
+    // hibachirat-pirates: the "music" is the leader's stock vocal; dropped when the text he is about to say is voiced.
+    if (VoiceHasLine()) {
+        return;
+    }
+#endif
     PrepareMusic(track, -1, -1, -1);
     StartPreparedMusic();
 }
@@ -308,6 +314,9 @@ static void ShowAbbotNothingNew()
 
 void SpeakToAbbot(int cityIndex)
 {
+#ifdef PIRATES_VOICE
+    VoiceSpeakerScope voiceSpeaker("abbot");  // the Raymondo news (shared lines, quest/Missions.cpp)
+#endif
     BeginLeaderScene(cityIndex, false);
     g_bMusicPlaying = 0;
     g_bMusic2Playing = 0;

@@ -37,6 +37,9 @@ void VoiceRecordText(const char* output, const char* format, const char* text, b
 
 // audio/SoundNames: true while a voiced box is up, so the speaker's stock vocal is not played over it.
 bool VoiceIsSpeaking();
+// True when the text made since the last box has a voiced line, so a box about to show it will speak: the caller
+// skips a stock vocal it would start first (town/TownLeaders PlayLeaderMusic: the abbot's, the chief's, the haven's).
+bool VoiceHasLine();
 
 // ui/MessageBox: plays the box's voice for as long as the scope lasts. once: a text shown again and again (the
 // tavern's room, town/TownGossip ChooseTavernPerson) is not said twice in a row.
