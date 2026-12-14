@@ -68,6 +68,8 @@ HSAMPLE s_voiceSample = NULL;
 bool s_voiceBoxUp = false;  // a voiced box is open
 std::string s_voiceOnceSaid;  // the clips a "once" scope played last
 std::vector<unsigned char> s_voiceWav;
+HSAMPLE s_replySample = NULL;  // the player's chosen reply, said on after its box closes (VoiceBoxScope::Reply)
+std::vector<unsigned char> s_replyWav;
 
 unsigned int Fnv1a(const char* s) {
     unsigned int h = 2166136261u;
@@ -348,6 +350,26 @@ void StopVoice() {
     s_voiceWav.clear();
 }
 
+void StopReply() {
+    if (s_replySample != NULL) {
+        AIL_end_sample(s_replySample);
+        AIL_release_sample_handle(s_replySample);
+        s_replySample = NULL;
+    }
+    s_replyWav.clear();
+}
+
+// What is left of the player's reply: the next voice waits for it.
+int ReplyLeftMs() {
+    if (s_replySample == NULL || AIL_sample_status(s_replySample) == SMP_DONE) {
+        return 0;
+    }
+    S32 total = 0;
+    S32 current = 0;
+    AIL_sample_ms_position(s_replySample, &total, &current);
+    return total > current ? (int)(total - current) : 0;
+}
+
 }  // namespace
 
 static const char* s_sceneSpeaker = NULL;  // VoiceSpeakerScope's
@@ -363,7 +385,8 @@ VoiceSpeakerScope::~VoiceSpeakerScope() {
 }
 
 bool VoiceIsSpeaking() {
-    return s_voiceBoxUp || (s_voiceFree && s_voiceSample != NULL && AIL_sample_status(s_voiceSample) != SMP_DONE);
+    return s_voiceBoxUp || (s_voiceFree && s_voiceSample != NULL && AIL_sample_status(s_voiceSample) != SMP_DONE)
+           || ReplyLeftMs() > 0;
 }
 
 // The texts made last that have a voiced line, newest last: a text kept and shown later (a duel's lines, made before
@@ -610,7 +633,7 @@ static bool SpeakParts(const VoicePart* parts, int count, bool once, int nation,
             memcpy(first.fmt, clip.fmt, 16);
             unsigned int rate = first.fmt[4] | (first.fmt[5] << 8) | (first.fmt[6] << 16) | ((unsigned int)first.fmt[7] << 24);
             unsigned int align = first.fmt[12] | (first.fmt[13] << 8);
-            pcm.assign((size_t)rate * (VOICE_LEAD_IN_MS + leadInMs) / 1000 * align, 0);
+            pcm.assign((size_t)rate * (VOICE_LEAD_IN_MS + leadInMs + ReplyLeftMs()) / 1000 * align, 0);
             pcm.insert(pcm.end(), first.data.begin(), first.data.end());
         } else if (memcmp(clip.fmt, first.fmt, 16) == 0) {
             pcm.insert(pcm.end(), clip.data.begin(), clip.data.end());
@@ -713,9 +736,10 @@ void VoiceHush() {
     s_captionPending.clear();
 }
 
-// The caption's letters and digits, lower case: its key, whatever became of its apostrophes and line breaks.
-static std::string CaptionKey(const char* text) {
-    std::string key = "caption:";
+// The text's letters and digits, lower case, after prefix: a caption's or a reply's key, whatever became of its
+// apostrophes and line breaks.
+static std::string LettersKey(const char* prefix, const char* text) {
+    std::string key = prefix;
     for (const char* p = text; *p != '\0'; p++) {
         char c = *p;
         if (c >= 'A' && c <= 'Z') {
@@ -731,15 +755,20 @@ static bool VoicePlaying() {
     return s_voiceSample != NULL && AIL_sample_status(s_voiceSample) != SMP_DONE;
 }
 
-static void SayCaption(const std::string& key) {
-    VoicePart& part = s_voiceParts[0];
+// Says the line keyed by key (LettersKey's): a part of its own, its format and text the key.
+static bool SayKeyed(const std::string& key) {
+    static VoicePart part;
     strncpy(part.format, key.c_str(), VOICE_FORMAT_SIZE - 1);
     part.format[VOICE_FORMAT_SIZE - 1] = '\0';
     strncpy(part.text, key.c_str(), VOICE_TEXT_SIZE - 1);
     part.text[VOICE_TEXT_SIZE - 1] = '\0';
+    return SpeakParts(&part, 1, false, -1, 0);
+}
+
+static void SayCaption(const std::string& key) {
     s_voicePartCount = 0;  // the box text recorded before is not this
     s_voicePartsOverflowed = false;
-    if (SpeakParts(s_voiceParts, 1, false, -1, 0)) {
+    if (SayKeyed(key)) {
         s_voiceFree = true;
     }
 }
@@ -748,7 +777,7 @@ void VoiceCaption(const char* text) {
     if (!s_voiceLoaded) {
         LoadManifest();
     }
-    std::string key = CaptionKey(text);
+    std::string key = LettersKey("caption:", text);
     if (s_voiceFree && VoicePlaying()) {
         s_captionPending = key;  // after the one being said
         return;
@@ -761,6 +790,36 @@ void VoiceCaptionTick() {
         std::string key = s_captionPending;
         s_captionPending.clear();
         SayCaption(key);
+    }
+}
+
+void VoiceBoxScope::Reply(const char* choice) {
+    if (choice == NULL) {
+        return;
+    }
+    if (!s_voiceLoaded) {
+        LoadManifest();
+    }
+    std::string key = LettersKey("reply:", choice);
+    char hex[16];
+    sprintf(hex, "spk.%08x", Fnv1a(key.c_str()));
+    if (s_voiceManifest.find(hex) == s_voiceManifest.end()) {
+        return;  // not a reply we voice (a menu's line, a trade)
+    }
+    VoiceLog("reply: %s\n", Escaped(choice).c_str());
+    StopReply();
+    if (!SayKeyed(key)) {
+        return;
+    }
+    // It goes on after the box: off the box's sample, which the scope stops, onto the reply's. Swapping the vectors
+    // keeps the buffer the sample plays from where it is.
+    s_replySample = s_voiceSample;
+    s_voiceSample = NULL;
+    s_replyWav.swap(s_voiceWav);
+    s_voiceWav.clear();
+    if (m_playing) {
+        m_playing = false;
+        s_voiceBoxUp = false;
     }
 }
 

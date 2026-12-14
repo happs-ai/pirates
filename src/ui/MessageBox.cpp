@@ -891,6 +891,11 @@ done:
     if (timeoutMs != 0 && GetElapsedTimeMs() - g_messageBoxStartMs >= timeoutMs) {
         result = MBR_TIMED_OUT;
     }
+#ifdef PIRATES_VOICE
+    if (result >= 0 && result < optionCount && firstOption + result < lineCount) {
+        voice.Reply(lines[firstOption + result]);  // the player says the line chosen
+    }
+#endif
     for (int i = 0; i < lineCount; i++) {
         delete[] lines[i];
     }
