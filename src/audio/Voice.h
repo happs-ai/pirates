@@ -19,8 +19,9 @@
 //   <spk>.<TOKEN>.<v>  the clip for a token's value in that voice, v lowercased, e.g. governor.RANK.captain
 //   <spk>.WORD.<w>     numbers, for an @NUM with no clip, in chunks: 0..99 ("fifty-eight"), "<1..9>_hundred",
 //                      "<1..99>_thousand"; a missing chunk is said by its words ("fifty", "eight", "hundred")
-// <fmt> is the FNV-1a 32 of the format string as 8 lower-case hex digits. Any key may be followed by "@n<nation>"
-// (eNation of the town last visited), which is tried first. Clips are PCM .wav, all in one format.
+// <fmt> is the FNV-1a 32 of the format string as 8 lower-case hex digits (a movie subtitle's: see VoiceCaption).
+// Any key may be followed by "@n<nation>" (eNation of the town last visited), which is tried first. Clips are PCM
+// .wav, all in one format.
 
 #ifdef PIRATES_VOICE
 
@@ -52,6 +53,19 @@ public:
 private:
     bool m_playing;
 };
+
+// Text the game draws itself, not in a box (menu/IntroScene's captions): says the text last made into g_strBuffer,
+// in the voice of the given nation (-1: the town's), after delayMs (the caption shows up later than its shot), until
+// it ends, VoiceHush, or another voice. True when it plays.
+bool VoiceSay(int nation, int delayMs);
+// Stops what VoiceSay or VoiceCaption are saying (a box's voice is left alone).
+void VoiceHush();
+
+// A movie's subtitle as it comes up (platform/MovieAndGamepad): said by its manifest entry, keyed by
+// "caption:" + its letters and digits in lower case (spk.<fnv of that> etc.); a subtitle that comes up while the one
+// before is still being said waits for it. VoiceCaptionTick, every frame, starts it.
+void VoiceCaption(const char* text);
+void VoiceCaptionTick();
 
 #endif
 

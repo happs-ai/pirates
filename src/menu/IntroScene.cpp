@@ -9,6 +9,9 @@
 #include "audio/AudioScripts.h"
 #include "audio/GameAudio.h"
 #include "audio/TownSounds.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#endif
 #include "battle/BattleSetup.h"
 #include "core/Angles.h"
 #include "core/String.h"
@@ -316,6 +319,13 @@ bool PlayIntroTavernShot(IntroTavernScene* scene, const char* background, int an
     }
     PrepareMusic(music, -1, nation, -1);
     StartPreparedMusic();
+#ifdef PIRATES_VOICE
+    // hibachirat-pirates: the caption is said as it shows: the narrator's, the bartender's (the English publican's voice:
+    // the public house is in the Old World), the captain's in his nation's.
+    if (g_strBuffer[0] != '\0') {
+        VoiceSay(nation != -1 ? nation : NAT_English, animation == s_introAnimArrival ? 0 : s_introCaptionDelayMs);
+    }
+#endif
     int elapsedMs = 0;
 #ifdef PIRATES_MODERN
     PadLegendScope legend("<A> Skip");
@@ -333,6 +343,9 @@ bool PlayIntroTavernShot(IntroTavernScene* scene, const char* background, int an
                 ReleaseSound2D(&g_musicSound);
                 g_bMusicPlaying = 0;
             }
+#ifdef PIRATES_VOICE
+            VoiceHush();
+#endif
             return true;
         }
         DrawIntroTavernScene();
@@ -452,6 +465,9 @@ void PlayIntroTavern()
 #endif
             RenderFrame(false, 0.0f, NULL);
         }
+#ifdef PIRATES_VOICE
+        VoiceHush();
+#endif
     }
     scene.tavern->SetLightSet(2);
 
@@ -479,6 +495,14 @@ void PlayIntroTavern()
     int selected = 0;
 #ifdef PIRATES_MODERN
     PadLegendScope legend("<DPAD> Choose   <A> Select");
+#endif
+#ifdef PIRATES_VOICE
+    // hibachirat-pirates: the bartender says it once; the loop below shows it every frame.
+    g_textFormatter.SetText("There be French, Spanish, Dutch and English ships a'\nlookin' for able-bodied lads such as "
+                      "yerself.  Take yer pick!");
+    VoiceSay(NAT_English, 0);
+#endif
+#ifdef PIRATES_MODERN
     // The pad has no pointer: while it is the device in use the first table's captain is lit from the start.
     bool padLit = false;
 #endif

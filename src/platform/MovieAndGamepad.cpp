@@ -12,6 +12,9 @@
 #include "audio/AudioDriver.h"
 #include "audio/AudioManager.h"
 #include "audio/AudioSystem.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#endif
 #include "core/AssetIndex.h"
 #include "core/FileStream.h"
 #include "core/MathUtil.h"
@@ -192,6 +195,12 @@ bool PlayBikMovie(const char* path, float volume) {
         }
         movie.Close();
     }
+#ifdef PIRATES_VOICE
+    // hibachirat-pirates: a skipped movie's narration stops with it.
+    if (!finished) {
+        VoiceHush();
+    }
+#endif
     return finished;
 }
 
@@ -454,7 +463,15 @@ CursorHider::~CursorHider() {
     }
 }
 
+#ifdef PIRATES_VOICE
+// hibachirat-pirates: the subtitle last said (audio/Voice VoiceCaption).
+static const Subtitle* s_voicedSubtitle = NULL;
+#endif
+
 void MovieSubtitles::Clear() {
+#ifdef PIRATES_VOICE
+    s_voicedSubtitle = NULL;
+#endif
     m_bStarted = false;
     m_current = -1;
     m_phase = SUB_None;
@@ -499,9 +516,19 @@ void MovieSubtitles::Update() {
     unsigned int now = GetElapsedTimeMs() - m_startMs;
 #endif
     Subtitle* line = m_lines.GetAt(m_current);
+#ifdef PIRATES_VOICE
+    VoiceCaptionTick();
+#endif
     if (now < line->m_startMs) {
         return;
     }
+#ifdef PIRATES_VOICE
+    // hibachirat-pirates: the narrator says each subtitle as it comes up.
+    if (line != s_voicedSubtitle) {
+        s_voicedSubtitle = line;
+        VoiceCaption(line->m_text.m_chars);
+    }
+#endif
     if (now >= line->m_endMs) {
         if (m_phase == SUB_None) {
             m_phase = SUB_FadeOut;

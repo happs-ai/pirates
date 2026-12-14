@@ -351,6 +351,8 @@ void StopVoice() {
 }  // namespace
 
 static const char* s_sceneSpeaker = NULL;  // VoiceSpeakerScope's
+static bool s_voiceFree = false;          // the voice playing is VoiceSay's or VoiceCaption's, not a box's
+static std::string s_captionPending;      // a caption's key, said when the one before it ends
 
 VoiceSpeakerScope::VoiceSpeakerScope(const char* speaker) : m_previous(s_sceneSpeaker) {
     s_sceneSpeaker = speaker;
@@ -361,7 +363,7 @@ VoiceSpeakerScope::~VoiceSpeakerScope() {
 }
 
 bool VoiceIsSpeaking() {
-    return s_voiceBoxUp;
+    return s_voiceBoxUp || (s_voiceFree && s_voiceSample != NULL && AIL_sample_status(s_voiceSample) != SMP_DONE);
 }
 
 void VoiceRecordText(const char* output, const char* format, const char* text, bool append) {
@@ -383,31 +385,29 @@ void VoiceRecordText(const char* output, const char* format, const char* text, b
     part.text[VOICE_TEXT_SIZE - 1] = '\0';
 }
 
-VoiceBoxScope::VoiceBoxScope(bool once) : m_playing(false) {
-    int count = s_voicePartCount;
-    bool overflowed = s_voicePartsOverflowed;
-    s_voicePartCount = 0;  // a box uses its text once
-    s_voicePartsOverflowed = false;
-    if (count == 0 || overflowed) {
-        return;
-    }
+// Says the recorded parts (s_voiceParts[0..count)): their clips joined into one sample, after leadInMs of silence.
+// checkBuffer: the parts must make up g_strBuffer (a box's text). nation: the voice's nation, -1 for the town's.
+// True when it plays.
+static bool SpeakParts(int count, bool checkBuffer, bool once, int nation, int leadInMs) {
     if (!s_voiceLoaded) {
         LoadManifest();
     }
     if (s_voiceManifest.empty() || !g_audioSystem.m_initialised || g_audioSystem.m_driver == NULL) {
-        return;
+        return false;
     }
     // Only the text that is in the box: the parts must make up g_strBuffer.
     std::string joined;
     for (int i = 0; i < count; i++) {
         joined += s_voiceParts[i].text;
     }
-    VoiceLog("box: %d parts\n  buffer: %s\n", count, Escaped(g_strBuffer).c_str());
-    if (!SameIgnoringSpace(joined.c_str(), g_strBuffer)) {
+    VoiceLog("box: %d parts\n  buffer: %s\n", count, Escaped(checkBuffer ? g_strBuffer : s_voiceParts[0].text).c_str());
+    if (checkBuffer && !SameIgnoringSpace(joined.c_str(), g_strBuffer)) {
         VoiceLog("  parts do not make up the buffer: %s\n", Escaped(joined.c_str()).c_str());
-        return;
+        return false;
     }
-    int nation = g_lastCityVisited >= 0 && g_lastCityVisited < CITY_COUNT ? (int)g_cityStats[g_lastCityVisited].nation : -1;
+    if (nation < 0) {
+        nation = g_lastCityVisited >= 0 && g_lastCityVisited < CITY_COUNT ? (int)g_cityStats[g_lastCityVisited].nation : -1;
+    }
 
     std::vector<std::string> files;
     std::string boxSpeaker;  // the first speaker named in the box; shared lines ("*") are said in that voice
@@ -518,7 +518,7 @@ VoiceBoxScope::VoiceBoxScope(bool once) : m_playing(false) {
         }
     }
     if (files.empty()) {
-        return;
+        return false;
     }
     if (once) {
         // Compared by what would be said, so a change elsewhere in the text ("Your inquiries here are completed.")
@@ -529,7 +529,7 @@ VoiceBoxScope::VoiceBoxScope(bool once) : m_playing(false) {
         }
         if (said == s_voiceOnceSaid) {
             VoiceLog("  said already\n");
-            return;
+            return false;
         }
         s_voiceOnceSaid = said;
     }
@@ -548,7 +548,7 @@ VoiceBoxScope::VoiceBoxScope(bool once) : m_playing(false) {
             memcpy(first.fmt, clip.fmt, 16);
             unsigned int rate = first.fmt[4] | (first.fmt[5] << 8) | (first.fmt[6] << 16) | ((unsigned int)first.fmt[7] << 24);
             unsigned int align = first.fmt[12] | (first.fmt[13] << 8);
-            pcm.assign((size_t)rate * VOICE_LEAD_IN_MS / 1000 * align, 0);
+            pcm.assign((size_t)rate * (VOICE_LEAD_IN_MS + leadInMs) / 1000 * align, 0);
             pcm.insert(pcm.end(), first.data.begin(), first.data.end());
         } else if (memcmp(clip.fmt, first.fmt, 16) == 0) {
             pcm.insert(pcm.end(), clip.data.begin(), clip.data.end());
@@ -557,7 +557,7 @@ VoiceBoxScope::VoiceBoxScope(bool once) : m_playing(false) {
         }
     }
     if (pcm.empty()) {
-        return;
+        return false;
     }
     StopVoice();
     s_voiceWav.reserve(44 + pcm.size());
@@ -573,18 +573,103 @@ VoiceBoxScope::VoiceBoxScope(bool once) : m_playing(false) {
     s_voiceSample = AIL_allocate_sample_handle(g_audioSystem.m_driver->m_digitalDriver);
     if (s_voiceSample == NULL) {
         s_voiceWav.clear();
-        return;
+        return false;
     }
     if (AIL_set_named_sample_file(s_voiceSample, ".wav", s_voiceWav.data(), (U32)s_voiceWav.size(), 0) == 0) {
         StopVoice();
-        return;
+        return false;
     }
     VolumeChannel* channel = g_audioSystem.GetChannel(VC_Sound);
     float volume = channel != NULL ? channel->GetVolume() : 1.0f;
     AIL_set_sample_volume_pan(s_voiceSample, volume < 0.0f ? 0.0f : (volume > 1.0f ? 1.0f : volume), 0.5f);
     AIL_start_sample(s_voiceSample);
-    m_playing = true;
-    s_voiceBoxUp = true;
+    s_voiceFree = false;
+    return true;
+}
+
+// Takes the recorded parts: a text is said once.
+static int TakeParts() {
+    int count = s_voicePartCount;
+    bool overflowed = s_voicePartsOverflowed;
+    s_voicePartCount = 0;
+    s_voicePartsOverflowed = false;
+    return overflowed ? 0 : count;
+}
+
+VoiceBoxScope::VoiceBoxScope(bool once) : m_playing(false) {
+    int count = TakeParts();
+    if (count != 0 && SpeakParts(count, true, once, -1, 0)) {
+        m_playing = true;
+        s_voiceBoxUp = true;
+    }
+}
+
+bool VoiceSay(int nation, int delayMs) {
+    int count = TakeParts();
+    if (count == 0 || !SpeakParts(count, true, false, nation, delayMs)) {
+        return false;
+    }
+    s_voiceFree = true;
+    return true;
+}
+
+void VoiceHush() {
+    if (s_voiceFree) {
+        StopVoice();
+        s_voiceFree = false;
+    }
+    s_captionPending.clear();
+}
+
+// The caption's letters and digits, lower case: its key, whatever became of its apostrophes and line breaks.
+static std::string CaptionKey(const char* text) {
+    std::string key = "caption:";
+    for (const char* p = text; *p != '\0'; p++) {
+        char c = *p;
+        if (c >= 'A' && c <= 'Z') {
+            key += (char)(c - 'A' + 'a');
+        } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+            key += c;
+        }
+    }
+    return key;
+}
+
+static bool VoicePlaying() {
+    return s_voiceSample != NULL && AIL_sample_status(s_voiceSample) != SMP_DONE;
+}
+
+static void SayCaption(const std::string& key) {
+    VoicePart& part = s_voiceParts[0];
+    strncpy(part.format, key.c_str(), VOICE_FORMAT_SIZE - 1);
+    part.format[VOICE_FORMAT_SIZE - 1] = '\0';
+    strncpy(part.text, key.c_str(), VOICE_TEXT_SIZE - 1);
+    part.text[VOICE_TEXT_SIZE - 1] = '\0';
+    s_voicePartCount = 0;  // the box text recorded before is not this
+    s_voicePartsOverflowed = false;
+    if (SpeakParts(1, false, false, -1, 0)) {
+        s_voiceFree = true;
+    }
+}
+
+void VoiceCaption(const char* text) {
+    if (!s_voiceLoaded) {
+        LoadManifest();
+    }
+    std::string key = CaptionKey(text);
+    if (s_voiceFree && VoicePlaying()) {
+        s_captionPending = key;  // after the one being said
+        return;
+    }
+    SayCaption(key);
+}
+
+void VoiceCaptionTick() {
+    if (!s_captionPending.empty() && !VoicePlaying()) {
+        std::string key = s_captionPending;
+        s_captionPending.clear();
+        SayCaption(key);
+    }
 }
 
 VoiceBoxScope::~VoiceBoxScope() {
