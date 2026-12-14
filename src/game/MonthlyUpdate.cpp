@@ -30,6 +30,13 @@ static const int s_europeanNationCount = NAT_Pirate;
 static const int s_nearbyCityDistance = 154;
 static const int s_nearbyCityTries = 99;
 
+#ifdef PIRATES_RESTORED
+// One month in this many a gold strike is tried (a random major town, which must be a European colony).
+static const int s_goldDiscoveryOdds = 12;
+// A town's wealth runs 0 to 199; a strike takes it half way from where it is to here.
+static const int s_goldDiscoveryWealthTop = 200;
+#endif
+
 static void MarkDeliveryMissionShip(int missionIndex, int cityIndex)
 {
     g_missions[missionIndex].city = cityIndex;
@@ -311,6 +318,19 @@ void OnNewMonth()
         }
         delivery.type = -1;
     }
+
+#ifdef PIRATES_RESTORED
+    // A gold strike: the log has the news ("gold's been discovered in @CITYNAME") but nothing made it. About one
+    // month in twelve a colony's economy booms, its wealth going half way to the top.
+    if (rand() % s_goldDiscoveryOdds == 0) {
+        int cityIndex = rand() % MAJOR_CITY_COUNT;
+        CityStats& stats = g_cityStats[cityIndex];
+        if (stats.nation >= NAT_Spanish && stats.nation <= NAT_Dutch && !(stats.flags & CF_Invisible)) {
+            AddLogEvent(LE_GoldDiscoveredInCity, cityIndex, 0, 0);
+            stats.wealthLevel += (s_goldDiscoveryWealthTop - stats.wealthLevel) / 2;
+        }
+    }
+#endif
 
     // Three random cities near the player move their opinion of him one step towards neutral.
     for (int n = 3; n != 0; --n) {

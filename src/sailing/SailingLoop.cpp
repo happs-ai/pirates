@@ -446,6 +446,13 @@ void PlayCareer(int quickStart)
     g_ships[0].yPosHi =
         (g_dirToYOffset[direction] * s_startHarbourDistance + g_cityLocations[city].yPosMed) * HI_PER_MED;
     g_ships[0].heading = DirectionToHeading(direction) + ANGLE_HALF_TURN + 5;
+#ifdef PIRATES_RESTORED
+    // The second opening's mutiny is the career's first deed; the log has its text ("you defeated an evil captain",
+    // "Took command of a Pirate ship.") but nothing wrote it. A quick start shows no opening.
+    if (!quickStart) {
+        AddLogEvent(LE_PlayerDefeatedEvilCaptain, 0, 0, 0);
+    }
+#endif
     g_ships[0].crewCount = (short)g_player.crew;
     g_playerXPosLo = g_cityStats[city].xPosLo;
     g_playerYPosLo = g_cityStats[city].yPosLo;

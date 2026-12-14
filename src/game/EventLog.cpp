@@ -760,3 +760,15 @@ bool AddOrUpdateOldEventLog(int kind, int location, int flags) {
     }
     return false;
 }
+
+#ifdef PIRATES_RESTORED
+int FindLatestLogEvent(int eventType)
+{
+    for (int i = g_logEventCount - 1; i >= 0; --i) {
+        if (((unsigned char)g_eventLog[i].type & ~LOG_ENTRY_HIDDEN) == eventType) {
+            return i;
+        }
+    }
+    return -1;
+}
+#endif

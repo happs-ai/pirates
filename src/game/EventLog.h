@@ -21,5 +21,9 @@ void ShowLogbookPage(int backdrop, const char* backgroundImage, int showTypes, i
 // Sets the flags of the g_oldEventLog entry with the key (kind, location), or adds one in the first free slot (kind
 // -1); false when the log is full.
 bool AddOrUpdateOldEventLog(int kind, int location, int flags);
+#ifdef PIRATES_RESTORED
+// The index of the newest entry of this type, shown or hidden; -1 when the log has none.
+int FindLatestLogEvent(int eventType);
+#endif
 
 #endif

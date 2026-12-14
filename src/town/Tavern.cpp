@@ -227,6 +227,26 @@ static eVillainKind VillainKind(int villain)
     return VILLAIN_KIND_TOP_PIRATE;
 }
 
+#ifdef PIRATES_RESTORED
+// The barmaid's bounty news goes in the log ("Price on your head in @CITYNAME."), which has the text but nothing
+// wrote it: the town is the bounty nation's nearest to this one. Logged again only for another town, so a rumour
+// heard in every tavern does not fill the log.
+static void LogBountyOnPlayer(int cityIndex, int bountyNation)
+{
+    const CityStats& here = g_cityStats[cityIndex];
+    int town = here.nation == bountyNation
+                   ? cityIndex
+                   : GetClosestCity(here.xPosLo, here.yPosLo, 1 << bountyNation, ANY_DISTANCE, CF_Invisible);
+    if (town == -1) {
+        return;
+    }
+    int latest = FindLatestLogEvent(LE_BountyOnPlayerInCity);
+    if (latest == -1 || g_eventLog[latest].arg1 != town) {
+        AddLogEvent(LE_BountyOnPlayerInCity, town, 0, 0);
+    }
+}
+#endif
+
 void VisitTavern(int cityIndex)
 {
     int nation = g_cityStats[g_lastCityVisited].nation % 4;
@@ -1041,6 +1061,11 @@ void VisitTavern(int cityIndex)
                                                                g_ships[pirateShip].stock.normal.gold / 100 * 100);
                                     g_cityStats[tp.baseCity].flags =
                                         g_cityStats[tp.baseCity].flags | CF_DetailsKnown | CF_LocationKnown;
+#ifdef PIRATES_RESTORED
+                                    // The log's entry for this news, in the same words; nothing wrote it. Once per
+                                    // pirate: the quest is made once.
+                                    AddLogEvent(LE_TopPirateBasedInCity, pirate, 0, 0);
+#endif
                                     questToShow = quest;
                                 } else {
                                     questToShow = GetVillainQuestInfo(tp.villainQuestIndex, tp.ordinal);
@@ -1070,6 +1095,9 @@ void VisitTavern(int cityIndex)
                                                                 bountyNation, -leastFavor);
                                         SetMessagePicture(bountyNation + PIC_BOUNTY, s_tavernPictureNoFlag);
                                         g_talkedToInTavern |= TP_Barmaid;
+#ifdef PIRATES_RESTORED
+                                        LogBountyOnPlayer(cityIndex, bountyNation);
+#endif
                                     }
                                 }
                                 break;

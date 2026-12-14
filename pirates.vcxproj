@@ -186,7 +186,7 @@
       <StringPooling>true</StringPooling>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
-      <PreprocessorDefinitions>PIRATES_BUGFIX;PIRATES_MODERN;PIRATES_VOICE;_HAS_EXCEPTIONS=0;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>PIRATES_BUGFIX;PIRATES_MODERN;PIRATES_VOICE;PIRATES_RESTORED;_HAS_EXCEPTIONS=0;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
       <!-- Unity files of at most 32 sources, one directory each, built in parallel. File-scope static names must be
            unique across translation units. -->
