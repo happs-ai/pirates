@@ -11,6 +11,12 @@ class NiTexture;
 // to powers of two; a .dds file is the whole texture. *width and *height (0 x 0: not known yet) receive the size
 // when they are 0 and, for the snapshots, x and y are 0 too. Anything else is NULL.
 NiTexture* LoadInterfaceTexture(const char* name, int x, int y, int* width, int* height);
+#ifdef PIRATES_VOICE
+// hibachirat's mod: a 2D picture installed bigger than the game's (Assets\mods\hd_sizes.txt, "name width height": the
+// original's size) is measured at the original's size by everything that sizes, crops or places it in pixels
+// (LoadInterfaceTexture's sizes, DrawHudQuad's texture coordinates). False for any other texture.
+bool GetOriginalTextureSize(NiTexture* texture, int* width, int* height);
+#endif
 
 // The parts, for LoadInterfaceTexture.
 bool DecodePcx(const unsigned char* data, int size);

@@ -331,6 +331,14 @@ NiTriStrips* DrawHudQuad(NiTexture* texture, int u, int v, int srcWidth, int src
     if (texture != NULL) {
         textureWidth = (float)texture->GetWidth();
         textureHeight = (float)texture->GetHeight();
+#ifdef PIRATES_VOICE
+        int originalWidth;
+        int originalHeight;
+        if (GetOriginalTextureSize(texture, &originalWidth, &originalHeight)) {
+            textureWidth = (float)originalWidth;
+            textureHeight = (float)originalHeight;
+        }
+#endif
     } else {
         int powerWidth = 1;
         while (powerWidth < srcWidth) {

@@ -22,6 +22,12 @@
 #ifdef PIRATES_MODERN
 #include "ui/PadLegend.h"
 #endif
+#ifdef PIRATES_VOICE
+#include <stdio.h>
+#include <windows.h>
+#include <string>
+#include <unordered_map>
+#endif
 
 enum {
     SNAPSHOT_SIZE = 0x400,
@@ -352,6 +358,73 @@ NiTexture* CreateScreenShotTexture(NiPixelData* shot, int width, int height)
     return NiSourceTexture::Create(spPixels);
 }
 
+#ifdef PIRATES_VOICE
+// The original sizes of the enlarged pictures, by lower-case file name (Assets\mods\hd_sizes.txt, written by
+// hibachirat-pirates' tools\art\install_static.py), read once.
+static std::unordered_map<std::string, std::pair<int, int>>* s_originalSizes;
+
+static void LoadOriginalSizes() {
+    s_originalSizes = new std::unordered_map<std::string, std::pair<int, int>>;
+    char exe[MAX_PATH];
+    DWORD n = GetModuleFileNameA(NULL, exe, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) {
+        return;
+    }
+    char* slash = strrchr(exe, '\\');
+    if (slash != NULL) {
+        slash[1] = '\0';
+    }
+    FILE* f = fopen((std::string(exe) + "Assets\\mods\\hd_sizes.txt").c_str(), "rb");
+    if (f == NULL) {
+        return;
+    }
+    char line[512];
+    char name[400];
+    int w;
+    int h;
+    while (fgets(line, sizeof(line), f) != NULL) {
+        if (line[0] != '#' && sscanf(line, "%399s %d %d", name, &w, &h) == 3 && w > 0 && h > 0) {
+            for (char* c = name; *c != '\0'; c++) {
+                *c = (char)tolower((unsigned char)*c);
+            }
+            (*s_originalSizes)[name] = std::make_pair(w, h);
+        }
+    }
+    fclose(f);
+}
+
+bool GetOriginalTextureSize(NiTexture* texture, int* width, int* height) {
+    if (s_originalSizes == NULL) {
+        LoadOriginalSizes();
+    }
+    if (texture == NULL || s_originalSizes->empty()) {
+        return false;
+    }
+    NiSourceTexture* source = NiDynamicCast(NiSourceTexture, texture);
+    if (source == NULL || source->GetFilename() == NULL) {
+        return false;
+    }
+    const char* file = source->GetFilename();
+    const char* base = file;
+    for (const char* c = file; *c != '\0'; c++) {
+        if (*c == '\\' || *c == '/') {
+            base = c + 1;
+        }
+    }
+    std::string key(base);
+    for (size_t i = 0; i < key.size(); i++) {
+        key[i] = (char)tolower((unsigned char)key[i]);
+    }
+    auto found = s_originalSizes->find(key);
+    if (found == s_originalSizes->end()) {
+        return false;
+    }
+    *width = found->second.first;
+    *height = found->second.second;
+    return true;
+}
+#endif
+
 NiTexture* LoadInterfaceTexture(const char* name, int x, int y, int* width, int* height)
 {
     if (name == NULL) {
@@ -436,6 +509,9 @@ NiTexture* LoadInterfaceTexture(const char* name, int x, int y, int* width, int*
         if (*width == 0 && *height == 0) {
             *width = texture->GetWidth();
             *height = texture->GetHeight();
+#ifdef PIRATES_VOICE
+            GetOriginalTextureSize(texture, width, height);
+#endif
         }
         return texture;
     }
