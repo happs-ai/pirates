@@ -18,6 +18,10 @@
 #include "game/GameTypes.h"
 #include "game/MonthlyUpdate.h"
 #include "game/ShipSpawn.h"
+#ifdef PIRATES_VOICE
+#include "game/SaveGame.h"
+#include "menu/LoadSaveMenu.h"
+#endif
 #include "quest/DeliveryMissions.h"
 #include "quest/MapFeatures.h"
 #include "quest/Missions.h"
@@ -1008,6 +1012,31 @@ static bool CmdStorm(int, char** argv, CheatOutput& out) {
     return true;
 }
 
+#ifdef PIRATES_VOICE
+// `save <slot>`: the game saved to a slot of the Save page, as the page saves it, from the sailing screen or a box
+// over it (a save comes back at sea in any case), not from a battle, a duel or a landing party. For a test career
+// built with the other cheats.
+static bool CmdSave(int, char** argv, CheatOutput& out) {
+    int slot;
+    if (!g_bIronManSailing || InSeaBattle() || (g_gameFlags & GF_InLandingParty) || s_cheatDuelDepth != 0) {
+        out.Print("Only while sailing (not in a battle, a duel or a landing party).");
+        return false;
+    }
+    if (!ParseIntArg(argv[1], 0, SAVE_SLOT_COUNT - 1, &slot, "The slot", out)) {
+        return false;
+    }
+    g_textFormatter.SetText("@SAVEGAME_SLOT", slot);
+    char name[CHEAT_NAME_CAPACITY];
+    strncpy(name, g_strBuffer, sizeof(name) - 1);
+    name[sizeof(name) - 1] = 0;
+    if (!SaveGame(name, NULL, false)) {
+        out.Print("Could not save to %s.", name);
+        return false;
+    }
+    out.Print("Saved to %s.", name);
+    return true;
+}
+#endif
 static bool CmdWhere(int, char**, CheatOutput& out) {
     int month = g_elapsedGameTicks / TICKS_PER_MONTH % 12 + 1;
     out.Print("Flagship at %d, %d; %d/%d, age %d.", g_ships[0].xPosHi / HI_PER_LO, g_ships[0].yPosHi / HI_PER_LO, month,
@@ -1240,6 +1269,9 @@ static const CheatCommand s_cheatCommands[] = {
     {"spawn", "<type> <nation> [career]", "a ship near the fleet", CmdSpawn, 2, {CNL_ShipType, CNL_Nation, CNL_Career}},
     {"storm", "here", "moves the storm onto the fleet", CmdStorm, 1, {CNL_Here}},
     {"where", "", "the fleet's place, the date and the scene", CmdWhere, 0, {}},
+#ifdef PIRATES_VOICE
+    {"save", "<slot>", "saves the game to a slot of the Save page", CmdSave, 1, {}},
+#endif
     {"log", "[n]", "the last log entries", CmdLog, 0, {}},
     {"timescale", "<n>", "the scenes' clock (1 normal)", CmdTimeScale, 1, {}},
     {"treasurefleet", "", "sends out a Spanish treasure fleet", CmdTreasureFleet, 0, {}},
