@@ -4,6 +4,9 @@
 
 #include "audio/AudioControl.h"
 #include "audio/GameAudio.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#endif
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "game/Challenge.h"
@@ -502,6 +505,9 @@ static __forceinline int ClampDaughterItemIndex(int scoreLevel)
 
 int ReceiveGiftFromDaughter(int cityIndex, int scoreLevel)
 {
+#ifdef PIRATES_VOICE
+    VoiceSpeakerScope voiceSpeaker("daughter");  // the relative and villain news after a dance (shared lines)
+#endif
     PlayTownSceneAnimation(DAUGHTER_ANIM_REWARD_INFO);
     // A plain or attractive daughter with a high score gives as the next more beautiful one would with less.
     int beauty = g_cities[cityIndex].daughterBeauty;

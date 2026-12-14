@@ -350,6 +350,16 @@ void StopVoice() {
 
 }  // namespace
 
+static const char* s_sceneSpeaker = NULL;  // VoiceSpeakerScope's
+
+VoiceSpeakerScope::VoiceSpeakerScope(const char* speaker) : m_previous(s_sceneSpeaker) {
+    s_sceneSpeaker = speaker;
+}
+
+VoiceSpeakerScope::~VoiceSpeakerScope() {
+    s_sceneSpeaker = m_previous;
+}
+
 bool VoiceIsSpeaking() {
     return s_voiceBoxUp;
 }
@@ -414,6 +424,9 @@ VoiceBoxScope::VoiceBoxScope(bool once) : m_playing(false) {
         std::string speakerName = *named;
         std::string prefix;
         if (speakerName == "*") {
+            if (boxSpeaker.empty() && s_sceneSpeaker != NULL) {
+                boxSpeaker = s_sceneSpeaker;
+            }
             if (boxSpeaker.empty()) {
                 continue;
             }

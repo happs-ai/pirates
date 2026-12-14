@@ -32,6 +32,18 @@ bool VoiceIsSpeaking();
 
 // ui/MessageBox: plays the box's voice for as long as the scope lasts. once: a text shown again and again (the
 // tavern's room, town/TownGossip ChooseTavernPerson) is not said twice in a row.
+// While one lives, a box with shared lines ("*") and no named speaker says them in this voice: the scene's speaker,
+// for a line several characters say through one function (quest/Missions.cpp CreateRaymondoQuest, quest/VillainQuests
+// GetVillainQuestInfo: the daughter after a dance, the barmaid, the traveller). Scopes nest.
+class VoiceSpeakerScope {
+public:
+    explicit VoiceSpeakerScope(const char* speaker);
+    ~VoiceSpeakerScope();
+
+private:
+    const char* m_previous;
+};
+
 class VoiceBoxScope {
 public:
     explicit VoiceBoxScope(bool once = false);

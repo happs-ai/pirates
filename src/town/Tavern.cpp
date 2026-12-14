@@ -6,6 +6,9 @@
 #include "audio/AudioManager.h"
 #include "audio/AudioQueue.h"
 #include "audio/GameAudio.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#endif
 #include "audio/TownSounds.h"
 #include "battle/BattleShipMotion.h"
 #include "core/String.h"
@@ -894,6 +897,9 @@ void VisitTavern(int cityIndex)
                     animation = TOWN_ANIM_IDLE;
                 }
             } else {
+#ifdef PIRATES_VOICE
+                VoiceSpeakerScope voiceSpeaker("barmaid");  // her villain news (shared lines)
+#endif
                 PlayTownSceneAnimation(TAVERN_ANIM_BARMAID_GENERIC);
                 int questToShow = 0;
                 if (rand() % 3 != 0 || (questToShow = GetClosestVillainQuestInfo(stats.xPosLo, stats.yPosLo)) == 0) {
@@ -1389,6 +1395,9 @@ void VisitTavern(int cityIndex)
                     goto travelerAnimate;
                 }
                 travelerFamily: {
+#ifdef PIRATES_VOICE
+                    VoiceSpeakerScope voiceSpeaker("traveller");  // the Raymondo news (shared lines)
+#endif
                     g_textFormatter.SetText("I have heard amazing news of your family which I will reveal to you for "
                                             "1000 \x01.\n Tell me more.\n I'm not interested.\n");
                     WordWrap(56, 0);
