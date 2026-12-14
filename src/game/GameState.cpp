@@ -238,8 +238,33 @@ int GetCrewHappiness() {
     return level;
 }
 
+#ifdef PIRATES_VOICE
+// hibachirat's mod: the player's age as his health sees it: 18 plus the years at sea (the Challenge aging rate's slower
+// count), stretched by Medicine as the game stretches its 3-year health steps (the skill to 4 years, each item half
+// a year more).
+int GetHealthAge() {
+    return 18 + GetAgingYears(g_elapsedYears) * 6
+                / ((g_playerSkill == PS_Medicine) * 2 + 6 + g_player.specialItems[IT_Medicine]);
+}
+
+// The age at which each health level after excellent begins, on hibachirat's ages for the player's heads (yng to 27, mid
+// 28-35, old 36-43, fail 44-52, eld from 53): fine 23, good 28, fair 32, poor 36 and 40, failing 44, and 53 for the
+// last, which retires a captain who divides the plunder (TownMenu's s_plunderAgeRetired). The game's steps were 3
+// years apart (failing at 36, retired at 39).
+static const int s_healthLevelFromAge[7] = {23, 28, 32, 36, 40, 44, 53};
+#endif
+
 // 0 (young) to 7; also sets the player's portrait age, 0 to 2.
 int GetAgeLevel() {
+#ifdef PIRATES_VOICE
+    int age = GetHealthAge();
+    int level = 0;
+    while (level < 7 && age >= s_healthLevelFromAge[level]) {
+        level++;
+    }
+    g_player.aging = (char)(level < 2 ? 0 : level < 4 ? 1 : 2);  // yng, mid, old (the later heads: PlayerHeadAge)
+    return level;
+#else
 #ifdef PIRATES_MODERN
     // The Challenge Pack's slower aging ([Challenge] AgingRate): the effects of age come from a slower count of years.
     int level = GetAgingYears(g_elapsedYears) * 2
@@ -262,6 +287,7 @@ int GetAgeLevel() {
     }
     g_player.aging = (char)aging;
     return level;
+#endif
 }
 
 int GetAvailableCargoSpace(bool bIncludeLastShip) {

@@ -52,6 +52,10 @@ void InitializeGameData();
 int GetDayOfMonth(int ticks);
 int GetCrewHappiness();
 int GetAgeLevel();
+#ifdef PIRATES_VOICE
+// The player's age as his health and his head see it (Medicine and the Challenge aging rate slow it).
+int GetHealthAge();
+#endif
 int GetAvailableCargoSpace(bool bIncludeLastShip);
 int GetCrewCapacity(bool bIncludeLastShip);
 bool CaptureShip(int shipIndex);

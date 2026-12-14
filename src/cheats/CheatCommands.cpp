@@ -15,6 +15,9 @@
 #include "game/EventLog.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
+#ifdef PIRATES_VOICE
+#include "render/SceneModelSetup.h"
+#endif
 #include "game/GameTypes.h"
 #include "game/MonthlyUpdate.h"
 #include "game/ShipSpawn.h"
@@ -637,8 +640,16 @@ static bool CmdAge(int, char** argv, CheatOutput& out) {
     // The age is the years since the career began; the month is kept.
     g_elapsedGameTicks = (age - STARTING_AGE) * TICKS_PER_YEAR + g_elapsedGameTicks % TICKS_PER_YEAR;
     g_elapsedYears = g_elapsedGameTicks / TICKS_PER_YEAR;
+#ifdef PIRATES_VOICE
+    int health = GetAgeLevel();
+    char word[CHEAT_NAME_CAPACITY];
+    CopyFormattedName(word, g_textFormatter.SetText("@HEALTH", health));
+    out.Print("Age: %d (the year is %d), health %s (level %d, head %s).", g_elapsedYears + STARTING_AGE,
+              g_eraStartYear + g_elapsedYears, word, health, PlayerHeadAge(g_player.aging, false));
+#else
     GetAgeLevel();
     out.Print("Age: %d (the year is %d).", g_elapsedYears + STARTING_AGE, g_eraStartYear + g_elapsedYears);
+#endif
     return true;
 }
 

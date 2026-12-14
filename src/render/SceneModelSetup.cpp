@@ -19,6 +19,7 @@
 #ifdef PIRATES_VOICE
 #include "core/AssetIndex.h"
 #include "game/Challenge.h"
+#include "game/GameState.h"
 #endif
 #include "game/GameGlobals.h"
 #include "platform/WinMain.h"
@@ -296,13 +297,11 @@ void SceneModel::SetZRotation(int angle) {
 }
 
 #ifdef PIRATES_VOICE
-// hibachirat's mod: the player's head by his age, slower than the game's (which follows the health level, a step in 3
-// years: yng to 23, mid to 29, old from 30). hibachirat's brackets: yng to 27, mid 28-35, old 36-43, and two heads of
-// ours, fail 44-52 and eld from 53. His health (duels, retirement, the status words) still keeps the game's count.
-// Medicine and the Challenge aging rate delay the heads as they delay his health (the years scaled as GetAgeLevel
-// scales them). A head of ours is used only when installed (Assets\mods), else the one before; the ragged heads
-// (prison, marooned) stop at old: the game has no others. The player's own (aging == g_player.aging, as every
-// caller passes); another aging keeps the game's head.
+// hibachirat's mod: the player's head by his age (GetHealthAge, which his health follows too: game/GameState.cpp), on
+// hibachirat's brackets: yng to 27, mid 28-35, old 36-43, and two heads of ours, fail 44-52 and eld from 53. A head of
+// ours is used only when installed (Assets\mods), else the one before; the ragged heads (prison, marooned) stop at
+// old: the game has no others. The player's own (aging == g_player.aging, as every caller passes); another aging
+// keeps the game's head.
 static const int s_playerHeadFromAge[4] = {28, 36, 44, 53};
 static const char* const s_playerHeadNames[5] = {"yng", "mid", "old", "fail", "eld"};
 
@@ -310,9 +309,7 @@ const char* PlayerHeadAge(int aging, bool rags) {
     if (aging != g_player.aging) {
         return g_headAgeNames[aging];
     }
-    int years = GetAgingYears(g_elapsedYears) * 6
-                / ((g_playerSkill == PS_Medicine) * 2 + 6 + g_player.specialItems[IT_Medicine]);
-    int age = 18 + years;  // the starting age (ui/StatusScreen.cpp)
+    int age = GetHealthAge();
     int stage = 0;
     while (stage < 4 && age >= s_playerHeadFromAge[stage]) {
         stage++;
