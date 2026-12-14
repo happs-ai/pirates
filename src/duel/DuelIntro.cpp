@@ -8,6 +8,9 @@
 #include "audio/AudioControl.h"
 #include "audio/GameAudio.h"
 #include "audio/SceneSounds.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#endif
 #include "core/Angles.h"
 #include "core/String.h"
 #include "duel/Duel.h"
@@ -218,6 +221,10 @@ bool PlayDuelIntro(int anim, unsigned int parts, SceneModel* camera, SceneModel*
         PlayDuelPhaseMusic(intro, 1, -1, -1);
         StartPreparedMusic();
     }
+#ifdef PIRATES_VOICE
+    // hibachirat-pirates: the caption (the villain's challenge) is said; the intro's parts show it one after another.
+    VoiceSayDrawn(text);
+#endif
     for (int part = anim; part < anim + 16; part++) {
         if (!(parts & (1 << (part - anim)))) {
             continue;
@@ -245,6 +252,9 @@ bool PlayDuelIntro(int anim, unsigned int parts, SceneModel* camera, SceneModel*
                     }
                     part = anim + 16;
                     played = false;
+#ifdef PIRATES_VOICE
+                    VoiceHush();
+#endif
                     ResumeDuelMusic();
                     break;
                 }

@@ -366,11 +366,78 @@ bool VoiceIsSpeaking() {
     return s_voiceBoxUp || (s_voiceFree && s_voiceSample != NULL && AIL_sample_status(s_voiceSample) != SMP_DONE);
 }
 
+// The texts made last that have a voiced line, newest last: a text kept and shown later (a duel's lines, made before
+// the duel and shown by it: duel/DuelIntro, quest/Missions HandleMissionOutcome) is found here by what it says.
+static std::vector<std::vector<VoicePart> > s_remembered;
+enum { VOICE_REMEMBERED = 8 };
+
+static bool HasSpeaker(const VoicePart* parts, int count) {
+    if (!s_voiceLoaded) {
+        LoadManifest();
+    }
+    for (int i = 0; i < count; i++) {
+        char hex[16];
+        sprintf(hex, "spk.%08x", Fnv1a(parts[i].format));
+        if (s_voiceManifest.find(hex) != s_voiceManifest.end()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void Remember(const VoicePart* parts, int count) {
+    if (count == 0 || !HasSpeaker(parts, count)) {
+        return;
+    }
+    if (!s_remembered.empty() && (int)s_remembered.back().size() == count) {
+        bool same = true;
+        for (int i = 0; i < count && same; i++) {
+            same = strcmp(s_remembered.back()[i].format, parts[i].format) == 0
+                   && strcmp(s_remembered.back()[i].text, parts[i].text) == 0;
+        }
+        if (same) {
+            return;
+        }
+    }
+    if (s_remembered.size() >= VOICE_REMEMBERED) {
+        s_remembered.erase(s_remembered.begin());
+    }
+    s_remembered.push_back(std::vector<VoicePart>(parts, parts + count));
+}
+
+static std::string Joined(const VoicePart* parts, int count) {
+    std::string joined;
+    for (int i = 0; i < count; i++) {
+        joined += parts[i].text;
+    }
+    return joined;
+}
+
+// The parts that make up text: those recorded last, else the newest remembered. NULL when none do.
+static const VoicePart* FindParts(const VoicePart* recorded, int recordedCount, const char* text, int* count) {
+    if (recordedCount != 0 && SameIgnoringSpace(Joined(recorded, recordedCount).c_str(), text)) {
+        *count = recordedCount;
+        return recorded;
+    }
+    for (size_t i = s_remembered.size(); i-- > 0;) {
+        const std::vector<VoicePart>& parts = s_remembered[i];
+        if (SameIgnoringSpace(Joined(parts.data(), (int)parts.size()).c_str(), text)) {
+            VoiceLog("  the text made earlier: %s\n", Escaped(text).c_str());
+            *count = (int)parts.size();
+            return parts.data();
+        }
+    }
+    return NULL;
+}
+
 void VoiceRecordText(const char* output, const char* format, const char* text, bool append) {
     if (output != g_strBuffer || format == NULL || text == NULL) {
         return;
     }
     if (!append) {
+        if (!s_voicePartsOverflowed) {
+            Remember(s_voiceParts, s_voicePartCount);
+        }
         s_voicePartCount = 0;
         s_voicePartsOverflowed = false;
     }
@@ -385,26 +452,16 @@ void VoiceRecordText(const char* output, const char* format, const char* text, b
     part.text[VOICE_TEXT_SIZE - 1] = '\0';
 }
 
-// Says the recorded parts (s_voiceParts[0..count)): their clips joined into one sample, after leadInMs of silence.
-// checkBuffer: the parts must make up g_strBuffer (a box's text). nation: the voice's nation, -1 for the town's.
-// True when it plays.
-static bool SpeakParts(int count, bool checkBuffer, bool once, int nation, int leadInMs) {
+// Says parts[0..count): their clips joined into one sample, after leadInMs of silence. nation: the voice's nation,
+// -1 for the town's. True when it plays.
+static bool SpeakParts(const VoicePart* parts, int count, bool once, int nation, int leadInMs) {
     if (!s_voiceLoaded) {
         LoadManifest();
     }
     if (s_voiceManifest.empty() || !g_audioSystem.m_initialised || g_audioSystem.m_driver == NULL) {
         return false;
     }
-    // Only the text that is in the box: the parts must make up g_strBuffer.
-    std::string joined;
-    for (int i = 0; i < count; i++) {
-        joined += s_voiceParts[i].text;
-    }
-    VoiceLog("box: %d parts\n  buffer: %s\n", count, Escaped(checkBuffer ? g_strBuffer : s_voiceParts[0].text).c_str());
-    if (checkBuffer && !SameIgnoringSpace(joined.c_str(), g_strBuffer)) {
-        VoiceLog("  parts do not make up the buffer: %s\n", Escaped(joined.c_str()).c_str());
-        return false;
-    }
+    VoiceLog("box: %d parts\n  buffer: %s\n", count, Escaped(Joined(parts, count).c_str()).c_str());
     if (nation < 0) {
         nation = g_lastCityVisited >= 0 && g_lastCityVisited < CITY_COUNT ? (int)g_cityStats[g_lastCityVisited].nation : -1;
     }
@@ -413,10 +470,10 @@ static bool SpeakParts(int count, bool checkBuffer, bool once, int nation, int l
     std::string boxSpeaker;  // the first speaker named in the box; shared lines ("*") are said in that voice
     for (int i = 0; i < count; i++) {
         char hex[16];
-        sprintf(hex, "%08x", Fnv1a(s_voiceParts[i].format));
+        sprintf(hex, "%08x", Fnv1a(parts[i].format));
         const std::string* named = Lookup(std::string("spk.") + hex, nation);
         VoiceLog("  part %d fmt %s nation %d [%s] -> [%s] speaker %s\n", i, hex, nation,
-            Escaped(s_voiceParts[i].format).c_str(), Escaped(s_voiceParts[i].text).c_str(),
+            Escaped(parts[i].format).c_str(), Escaped(parts[i].text).c_str(),
             named != NULL ? named->c_str() : "(none)");
         if (named == NULL) {
             continue;
@@ -424,22 +481,23 @@ static bool SpeakParts(int count, bool checkBuffer, bool once, int nation, int l
         std::string speakerName = *named;
         std::string prefix;
         if (speakerName == "*") {
-            if (boxSpeaker.empty() && s_sceneSpeaker != NULL) {
-                boxSpeaker = s_sceneSpeaker;
-            }
-            if (boxSpeaker.empty()) {
+            // The scene's speaker, else the box's first named one (never the narrator).
+            if (s_sceneSpeaker != NULL) {
+                speakerName = s_sceneSpeaker;
+            } else if (!boxSpeaker.empty()) {
+                speakerName = boxSpeaker;
+            } else {
                 continue;
             }
-            speakerName = boxSpeaker;
             prefix = speakerName + "/";
-        } else if (boxSpeaker.empty()) {
+        } else if (boxSpeaker.empty() && speakerName != "narrator") {
             boxSpeaker = speakerName;
         }
         const std::string* speaker = &speakerName;
-        std::vector<Piece> pieces = SplitFormat(s_voiceParts[i].format);
+        std::vector<Piece> pieces = SplitFormat(parts[i].format);
         std::vector<std::string> values(pieces.size());
         ScoreContext scoring = {&speakerName, nation};
-        if (!RecoverValues(pieces, s_voiceParts[i].text, &values, ScoreValue, &scoring)) {
+        if (!RecoverValues(pieces, parts[i].text, &values, ScoreValue, &scoring)) {
             VoiceLog("    token values not recovered\n");
             continue;
         }
@@ -587,30 +645,60 @@ static bool SpeakParts(int count, bool checkBuffer, bool once, int nation, int l
     return true;
 }
 
-// Takes the recorded parts: a text is said once.
-static int TakeParts() {
-    int count = s_voicePartCount;
-    bool overflowed = s_voicePartsOverflowed;
+// The parts that make up text (g_strBuffer for a box), and takes the recorded parts: a text made once is said once,
+// unless it is found again among the remembered ones. NULL when none do.
+static const VoicePart* TakeParts(const char* text, int* count) {
+    static VoicePart taken[VOICE_MAX_PARTS];
+    int recorded = s_voicePartsOverflowed ? 0 : s_voicePartCount;
+    memcpy(taken, s_voiceParts, recorded * sizeof(VoicePart));
+    Remember(taken, recorded);
     s_voicePartCount = 0;
     s_voicePartsOverflowed = false;
-    return overflowed ? 0 : count;
+    const VoicePart* parts = FindParts(taken, recorded, text, count);
+    if (parts == NULL && recorded != 0 && s_voiceLog != NULL) {
+        VoiceLog("box: the parts do not make up the text\n  text: %s\n  parts: %s\n", Escaped(text).c_str(),
+                 Escaped(Joined(taken, recorded).c_str()).c_str());
+    }
+    return parts;
 }
 
 VoiceBoxScope::VoiceBoxScope(bool once) : m_playing(false) {
-    int count = TakeParts();
-    if (count != 0 && SpeakParts(count, true, once, -1, 0)) {
+    int count = 0;
+    const VoicePart* parts = TakeParts(g_strBuffer, &count);
+    if (parts != NULL && SpeakParts(parts, count, once, -1, 0)) {
         m_playing = true;
         s_voiceBoxUp = true;
     }
 }
 
 bool VoiceSay(int nation, int delayMs) {
-    int count = TakeParts();
-    if (count == 0 || !SpeakParts(count, true, false, nation, delayMs)) {
+    int count = 0;
+    const VoicePart* parts = TakeParts(g_strBuffer, &count);
+    if (parts == NULL || !SpeakParts(parts, count, false, nation, delayMs)) {
         return false;
     }
     s_voiceFree = true;
     return true;
+}
+
+static std::string s_drawnSaid;  // the text VoiceSayDrawn said last
+
+void VoiceSayDrawn(const char* text) {
+    if (text == NULL || *text == '\0') {
+        return;
+    }
+    if (s_voiceFree && s_drawnSaid == text && s_voiceSample != NULL && AIL_sample_status(s_voiceSample) != SMP_DONE) {
+        return;  // still saying it
+    }
+    if (!s_voiceLoaded) {
+        LoadManifest();
+    }
+    int count = 0;
+    const VoicePart* parts = FindParts(s_voiceParts, s_voicePartsOverflowed ? 0 : s_voicePartCount, text, &count);
+    if (parts != NULL && SpeakParts(parts, count, false, -1, 0)) {
+        s_voiceFree = true;
+        s_drawnSaid = text;
+    }
 }
 
 void VoiceHush() {
@@ -647,7 +735,7 @@ static void SayCaption(const std::string& key) {
     part.text[VOICE_TEXT_SIZE - 1] = '\0';
     s_voicePartCount = 0;  // the box text recorded before is not this
     s_voicePartsOverflowed = false;
-    if (SpeakParts(1, false, false, -1, 0)) {
+    if (SpeakParts(s_voiceParts, 1, false, -1, 0)) {
         s_voiceFree = true;
     }
 }

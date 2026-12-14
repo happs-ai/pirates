@@ -8,6 +8,9 @@
 #include "audio/AudioManager.h"
 #include "audio/GameAudio.h"
 #include "audio/SceneSounds.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#endif
 #include "battle/BattleSetup.h"
 #include "cheats/CheatCommands.h"
 #include "core/Angles.h"
@@ -608,10 +611,37 @@ static void EaseDuelCameraTime(int* time, double* carry, int target, double tick
 }
 #endif
 
+#ifdef PIRATES_VOICE
+// hibachirat-pirates: the voice of a villain's lines in the duel (voice/cast.json).
+static const char* VillainVoice(eVillain villain)
+{
+    if (villain == V_Montalban) {
+        return "montalban";
+    }
+    if (villain == V_Raymondo) {
+        return "raymondo";
+    }
+    if (villain == V_Mendoza) {
+        return "mendoza";
+    }
+    if (villain >= V_Chatterly && villain <= V_Faulkes) {
+        return "criminal";
+    }
+    if (villain >= V_HenryMorgan && villain <= V_JackRackham) {
+        return "toppirate";
+    }
+    return NULL;
+}
+#endif
+
 DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLevel, int opponentCrew,
                   int opponentLevel, int nation, eVillain villain, int pirateCaptain, SceneModel* tavernInterface,
                   DuelOptions* options)
 {
+#ifdef PIRATES_VOICE
+    // The villain says the shared lines ("*") of the duel's texts: its challenge, victory and defeat lines.
+    VoiceSpeakerScope voiceSpeaker(VillainVoice(villain));
+#endif
 #ifdef PIRATES_MODERN
     // Iron-man (game/Challenge.h): a window close during the duel is the original's. The replay of a loaded fight
     // takes a decided duel's result, and loses one a close cut short with all of the player's men.

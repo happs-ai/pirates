@@ -317,15 +317,18 @@ bool PlayIntroTavernShot(IntroTavernScene* scene, const char* background, int an
             music = S2D_Opening_OpenChoice;
             break;
     }
-    PrepareMusic(music, -1, nation, -1);
-    StartPreparedMusic();
 #ifdef PIRATES_VOICE
     // hibachirat-pirates: the caption is said as it shows: the narrator's, the bartender's (the English publican's voice:
-    // the public house is in the Old World), the captain's in his nation's.
-    if (g_strBuffer[0] != '\0') {
-        VoiceSay(nation != -1 ? nation : NAT_English, animation == s_introAnimArrival ? 0 : s_introCaptionDelayMs);
+    // the public house is in the Old World), the captain's in his nation's. The shot's sound is the stock vocal of
+    // the one speaking (OpenBart, OpenPoints, OpenChoice; OpenPC, the arrival's, stays): dropped when ours speaks.
+    if (g_strBuffer[0] != '\0'
+        && VoiceSay(nation != -1 ? nation : NAT_English, animation == s_introAnimArrival ? 0 : s_introCaptionDelayMs)
+        && animation != s_introAnimArrival) {
+        music = -1;
     }
 #endif
+    PrepareMusic(music, -1, nation, -1);
+    StartPreparedMusic();
     int elapsedMs = 0;
 #ifdef PIRATES_MODERN
     PadLegendScope legend("<A> Skip");

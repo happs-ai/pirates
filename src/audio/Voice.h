@@ -58,8 +58,12 @@ private:
 // in the voice of the given nation (-1: the town's), after delayMs (the caption shows up later than its shot), until
 // it ends, VoiceHush, or another voice. True when it plays.
 bool VoiceSay(int nation, int delayMs);
-// Stops what VoiceSay or VoiceCaption are saying (a box's voice is left alone).
+// Stops what VoiceSay, VoiceSayDrawn or VoiceCaption are saying (a box's voice is left alone).
 void VoiceHush();
+// A text made earlier and drawn now (a duel's challenge, duel/DuelIntro PlayDuelIntro's caption): said if it is one
+// of the last texts made with a voiced line; not again while it is still being said. Boxes find theirs the same way
+// (the duel's victory and defeat lines).
+void VoiceSayDrawn(const char* text);
 
 // A movie's subtitle as it comes up (platform/MovieAndGamepad): said by its manifest entry, keyed by
 // "caption:" + its letters and digits in lower case (spk.<fnv of that> etc.); a subtitle that comes up while the one
