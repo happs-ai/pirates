@@ -296,31 +296,38 @@ void SceneModel::SetZRotation(int angle) {
 }
 
 #ifdef PIRATES_VOICE
-// hibachirat's mod: two more heads for a long career, past the game's last ("old", poor health). "fail" from the health
-// level that says failing (6: 18 years at sea with no Medicine, age 36), "eld" from level 8, past the one that
-// retires a captain when the plunder is divided (TownMenu's s_plunderAgeRetired, 7): age 42 for one who sails on
-// without dividing it. The same count as GetAgeLevel's, uncapped, so Medicine and the Challenge aging rate slow it
-// alike. Only when the file is there (Assets\mods): without it the game's own old head.
-static const char* PlayerHeadAge(int aging) {
-    if (aging != 2 || aging != g_player.aging) {
+// hibachirat's mod: the player's head by his age, slower than the game's (which follows the health level, a step in 3
+// years: yng to 23, mid to 29, old from 30). hibachirat's brackets: yng to 27, mid 28-35, old 36-43, and two heads of
+// ours, fail 44-52 and eld from 53. His health (duels, retirement, the status words) still keeps the game's count.
+// Medicine and the Challenge aging rate delay the heads as they delay his health (the years scaled as GetAgeLevel
+// scales them). A head of ours is used only when installed (Assets\mods), else the one before; the ragged heads
+// (prison, marooned) stop at old: the game has no others. The player's own (aging == g_player.aging, as every
+// caller passes); another aging keeps the game's head.
+static const int s_playerHeadFromAge[4] = {28, 36, 44, 53};
+static const char* const s_playerHeadNames[5] = {"yng", "mid", "old", "fail", "eld"};
+
+const char* PlayerHeadAge(int aging, bool rags) {
+    if (aging != g_player.aging) {
         return g_headAgeNames[aging];
     }
-    int level = GetAgingYears(g_elapsedYears) * 2
+    int years = GetAgingYears(g_elapsedYears) * 6
                 / ((g_playerSkill == PS_Medicine) * 2 + 6 + g_player.specialItems[IT_Medicine]);
+    int age = 18 + years;  // the starting age (ui/StatusScreen.cpp)
+    int stage = 0;
+    while (stage < 4 && age >= s_playerHeadFromAge[stage]) {
+        stage++;
+    }
+    if (rags && stage > 2) {
+        stage = 2;
+    }
     char name[64];
-    if (level >= 8) {
-        sprintf(name, "Player_head_%s.dds", "eld");
+    for (; stage > 2; stage--) {
+        sprintf(name, "Player_head_%s.dds", s_playerHeadNames[stage]);
         if (AssetExists(name)) {
-            return "eld";
+            break;
         }
     }
-    if (level >= 6) {
-        sprintf(name, "Player_head_%s.dds", "fail");
-        if (AssetExists(name)) {
-            return "fail";
-        }
-    }
-    return g_headAgeNames[aging];
+    return s_playerHeadNames[stage];
 }
 #endif
 
@@ -330,7 +337,7 @@ void DressPlayerModel(SceneModel* model, eRank rank, eNation nation, int aging) 
     char gloss[256];
     char outfit[256];
 #ifdef PIRATES_VOICE
-    sprintf(head, "Player_head_%s.dds", PlayerHeadAge(aging));
+    sprintf(head, "Player_head_%s.dds", PlayerHeadAge(aging, false));
 #else
     sprintf(head, "Player_head_%s.dds", g_ageSkins[aging]);
 #endif
@@ -450,10 +457,14 @@ void DressPlayerInRags(SceneModel* model, int aging) {
     char head[256];
     if (model->GetRoot()->GetObjectByName("Player_Character_01_rags:1") != NULL ||
         model->GetRoot()->GetObjectByName("jailed_pc.nif") != NULL) {
+#ifdef PIRATES_VOICE
+        sprintf(head, "Player_head_%s_rags.dds", PlayerHeadAge(aging, true));
+#else
         sprintf(head, "Player_head_%s_rags.dds", g_headAgeNames[aging]);
+#endif
     } else {
 #ifdef PIRATES_VOICE
-        sprintf(head, "Player_head_%s.dds", PlayerHeadAge(aging));
+        sprintf(head, "Player_head_%s.dds", PlayerHeadAge(aging, false));
 #else
         sprintf(head, "Player_head_%s.dds", g_headAgeNames[aging]);
 #endif

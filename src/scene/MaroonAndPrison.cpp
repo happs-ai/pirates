@@ -616,7 +616,11 @@ static __forceinline void PassPrisonMonth()
 static __forceinline void DressPrisonerInRags()
 {
     String head;
+#ifdef PIRATES_VOICE
+    head.Format("Player_head_%s_rags.dds", PlayerHeadAge(g_player.aging, true));
+#else
     head.Format("Player_head_%s_rags.dds", s_agingCodes[g_player.aging]);
+#endif
     ReplaceTexture(s_spPrisonPlayer->GetRoot(), NULL, "player_head_yng.dds", head.m_chars);
 }
 
