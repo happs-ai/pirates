@@ -12,6 +12,7 @@
 #include "audio/AudioSystem.h"
 #ifdef PIRATES_VOICE
 #include "audio/Voice.h"
+#include "render/D3D9Loader.h"
 #include "game/GameState.h"
 #endif
 #include "cheats/CheatCommands.h"
@@ -236,6 +237,9 @@ static void WriteChallengeOptions(IniFile* ini);
 static const char* const s_hibachiratModGroup = "HibachiratMod";
 static const char* const CONFIG_DELAYED_RETIREMENT = "DelayedRetirement";  // game/GameState.h's g_bDelayedRetirement
 static const char* const CONFIG_CHARACTER_VOCALS = "CharacterVocals";      // audio/Voice.h's g_bCharacterVocals
+#ifdef PIRATES_D3D9_LOADER
+static const char* const CONFIG_WINDOWS_DIRECT3D = "WindowsDirect3D";      // render/D3D9Loader.h's g_bWindowsDirect3D
+#endif
 static void LoadHibachiratModOptions(IniFile* ini, const String& path);
 static void WriteHibachiratModOptions(IniFile* ini);
 #endif
@@ -862,6 +866,13 @@ static void LoadHibachiratModOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
+#ifdef PIRATES_D3D9_LOADER
+    if (ini->GetInt(CONFIG_WINDOWS_DIRECT3D, &value)) {
+        g_bWindowsDirect3D = value != 0;
+    } else {
+        missing = true;
+    }
+#endif
     if (missing) {
         WriteHibachiratModOptions(ini);
         ini->Save(path.m_chars, false);
@@ -872,6 +883,9 @@ static void WriteHibachiratModOptions(IniFile* ini) {
     ini->AddGroup(s_hibachiratModGroup);
     WriteConfigBool(ini, CONFIG_DELAYED_RETIREMENT, g_bDelayedRetirement);
     WriteConfigBool(ini, CONFIG_CHARACTER_VOCALS, g_bCharacterVocals);
+#ifdef PIRATES_D3D9_LOADER
+    WriteConfigBool(ini, CONFIG_WINDOWS_DIRECT3D, g_bWindowsDirect3D);
+#endif
 }
 #endif
 
@@ -1261,10 +1275,18 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
             // Formatted here, not by g_textFormatter: the config's path is the player's and may hold its '@' tokens.
             text.Format("Unable to initialize DirectX at %d x %d.\n\nIf that size is wrong for your screen, change "
                         "WindowWidth and WindowHeight in\n%s\n(or delete that file to start from your desktop's "
+#ifdef PIRATES_D3D9_LOADER
+                        // hibachirat's mod: DXVK when the driver has Vulkan 1.4, else Windows' own (render/D3D9Loader.h).
+                        "size) and try again.\n\nOtherwise: Direct3D 9 (%s) could not start on this graphics card. "
+                        "Update the graphics driver and try again.",
+                        width, height, s_configPath.m_chars,
+                        D3D9RendererName() != NULL ? D3D9RendererName() : "neither DXVK nor Windows' own");
+#else
                         "size) and try again.\n\nOtherwise: this version draws through DXVK (d3d9x64.dll), which "
                         "needs a graphics card and driver with Vulkan 1.4 support. Update the graphics driver and "
                         "try again.",
                         width, height, s_configPath.m_chars);
+#endif
 #else
             g_textFormatter.SetText(
                 "Unable to initialize DirectX.\n\nView the readme file for possible solutions to this error.");

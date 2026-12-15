@@ -421,6 +421,11 @@ int CreateRenderer(NiDX9Renderer* renderer, int fullscreen, HWND hWnd, int width
             NiDX9Renderer::REFRESHRATE_DEFAULT);
     }
     if (g_spRenderer == NULL) {
+#ifdef PIRATES_VOICE
+        // hibachirat's mod: why, in the debugger output (render/D3D9Loader.h picks the Direct3D 9).
+        const char* reason = NiRenderer::GetLastErrorString();
+        OutputDebugStringF("Renderer: NiDX9Renderer::Create failed: %s\n", reason != NULL ? reason : "(no reason)");
+#endif
         return RR_NO_RENDERER;
     }
     g_spRenderer->SetBackgroundColor(

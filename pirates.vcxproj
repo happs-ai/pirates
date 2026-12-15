@@ -389,6 +389,10 @@
     <ClCompile Include="src\render\Reflection.cpp" />
     <ClCompile Include="src\render\SceneLighting.cpp" />
     <ClCompile Include="src\render\Renderer.cpp" />
+    <ClCompile Include="src\render\D3D9Loader.cpp">
+      <!-- hibachirat-pirates: own TU, defines Direct3DCreate9 -->
+      <IncludeInUnityFile>false</IncludeInUnityFile>
+    </ClCompile>
     <ClCompile Include="src\render\SceneGraph.cpp" />
     <ClCompile Include="src\render\SceneModel.cpp" />
     <ClCompile Include="src\render\ScreenShot.cpp" />
@@ -562,6 +566,7 @@
     <ClInclude Include="src\render\ModelParts.h" />
     <ClInclude Include="src\render\Reflection.h" />
     <ClInclude Include="src\render\Renderer.h" />
+    <ClInclude Include="src\render\D3D9Loader.h" />
     <ClInclude Include="src\render\SceneGraph.h" />
     <ClInclude Include="src\render\SceneLighting.h" />
     <ClInclude Include="src\render\SceneModel.h" />

@@ -1,0 +1,85 @@
+// hibachirat's mod: Direct3D 9 from DXVK when the driver can take it, else Windows' own (render/D3D9Loader.h).
+#include "render/D3D9Loader.h"
+
+#ifdef PIRATES_D3D9_LOADER
+#include <windows.h>
+#include <d3d9.h>
+#include "core/Remarks.h"
+
+bool g_bWindowsDirect3D = false;
+
+typedef IDirect3D9*(WINAPI* Direct3DCreate9Function)(UINT sdkVersion);
+
+static bool s_bResolved;
+static Direct3DCreate9Function s_create;
+static const char* s_rendererName;
+
+// DXVK's Direct3DCreate9 succeeds on a Vulkan driver too old for it (it makes its Vulkan instance, then skips every
+// GPU that lacks what it needs), so the test is an adapter whose caps it can give. It fails outright when there is no
+// Vulkan at all. DXVK stays loaded when it fails: unloading it is not something it is built for.
+static bool TryDxvk() {
+    HMODULE module = LoadLibraryA("d3d9x64.dll");  // the exe's folder first
+    if (module == NULL) {
+        OutputDebugStringF("Direct3D: no d3d9x64.dll (DXVK)\n");
+        return false;
+    }
+    Direct3DCreate9Function create = (Direct3DCreate9Function)GetProcAddress(module, "Direct3DCreate9");
+    if (create == NULL) {
+        return false;
+    }
+    IDirect3D9* d3d = create(D3D_SDK_VERSION);
+    if (d3d == NULL) {
+        OutputDebugStringF("Direct3D: DXVK found no Vulkan driver\n");
+        return false;
+    }
+    D3DCAPS9 caps;
+    UINT adapters = d3d->GetAdapterCount();
+    bool usable = adapters > 0 && d3d->GetDeviceCaps(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, &caps) == D3D_OK;
+    d3d->Release();
+    if (!usable) {
+        OutputDebugStringF("Direct3D: DXVK found no graphics card it can use (%u adapters): the driver "
+                           "lacks Vulkan 1.4\n", adapters);
+        return false;
+    }
+    s_create = create;
+    s_rendererName = "DXVK";
+    return true;
+}
+
+static bool TryWindows() {
+    HMODULE module = LoadLibraryExA("d3d9.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (module == NULL) {
+        return false;
+    }
+    s_create = (Direct3DCreate9Function)GetProcAddress(module, "Direct3DCreate9");
+    if (s_create == NULL) {
+        return false;
+    }
+    s_rendererName = "Windows Direct3D 9";
+    return true;
+}
+
+static void Resolve() {
+    if (s_bResolved) {
+        return;
+    }
+    s_bResolved = true;
+    if ((g_bWindowsDirect3D || !TryDxvk()) && !TryWindows()) {
+        OutputDebugStringF("Direct3D: neither DXVK nor Windows' d3d9.dll could be loaded\n");
+        return;
+    }
+    OutputDebugStringF("Direct3D: %s%s\n", s_rendererName,
+                       g_bWindowsDirect3D ? " (Config.ini WindowsDirect3D = 1)" : "");
+}
+
+const char* D3D9RendererName() {
+    return s_rendererName;
+}
+
+// The game's calls (render/Renderer.cpp) and the engine's (NiDX9Renderer.lib) link to this one: defined here, the
+// import library's Direct3DCreate9 (d3d9x64.lib) is never pulled in, so the exe imports no Direct3D 9 DLL.
+extern "C" IDirect3D9* WINAPI Direct3DCreate9(UINT sdkVersion) {
+    Resolve();
+    return s_create != NULL ? s_create(sdkVersion) : NULL;
+}
+#endif
