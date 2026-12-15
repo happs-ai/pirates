@@ -306,7 +306,7 @@ static const int s_playerHeadFromAge[4] = {28, 36, 44, 53};
 static const char* const s_playerHeadNames[5] = {"yng", "mid", "old", "fail", "eld"};
 
 const char* PlayerHeadAge(int aging, bool rags) {
-    if (aging != g_player.aging) {
+    if (aging != g_player.aging || !g_bDelayedRetirement) {  // the original's ages: its own heads
         return g_headAgeNames[aging];
     }
     int age = GetHealthAge();

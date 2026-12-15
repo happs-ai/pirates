@@ -26,6 +26,10 @@
 #include "input/Input.h"
 #include "menu/PauseMenu.h"
 #include "platform/WinMain.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#include "game/GameState.h"
+#endif
 #ifdef PIRATES_MODERN
 #include "dance/Dance.h"
 #include "duel/Duel.h"
@@ -131,6 +135,9 @@ static const ChallengeCheckRow s_challengeCheckRows[] = {
     {OPT_AttackMakesWanted, "AttackWantedCheckbox", &g_bAttackMakesWanted},
     {OPT_EndlessWars, "EndlessWarsCheckbox", &g_bEndlessWars},
     {OPT_EnemyMerchantsRefuse, "EnemyMerchantsCheckbox", &g_bEnemyMerchantsRefuse},
+#ifdef PIRATES_VOICE
+    {OPT_CharacterVocals, "CharacterVocalsCheckbox", &g_bCharacterVocals},  // the Audio page's, as these
+#endif
 };
 
 static const ChallengeCheckRow* FindChallengeCheckRow(int row)
@@ -514,6 +521,11 @@ void SetOptionLabel(int row)
         g_textFormatter.SetText("3D Headphone Audio");
         break;
 #endif
+#ifdef PIRATES_VOICE
+    case OPT_CharacterVocals:
+        g_textFormatter.SetText("Character Vocals");
+        break;
+#endif
     case OPT_ExitAudioSettings:
         g_textFormatter.SetText("Exit Audio Settings");
         break;
@@ -557,6 +569,11 @@ void SetOptionLabel(int row)
     case OPT_Aging:
         g_textFormatter.SetText("Aging");
         break;
+#ifdef PIRATES_VOICE
+    case OPT_Retirement:
+        g_textFormatter.SetText("Forced Retirement");
+        break;
+#endif
     case OPT_ChallengeCrew:
         g_textFormatter.SetText("Crew");
         break;
@@ -773,8 +790,17 @@ void DrawOptionValue(int row, NiPointer<FxWidget>* widgets, int x, int y)
         DrawHudText(NULL, g_strBuffer, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
 #endif
     } else if (row == OPT_Aging || row == OPT_ShotSpeed || row == OPT_PromotionDifficulty
-               || row == OPT_AttackCostsRank) {
+               || row == OPT_AttackCostsRank
+#ifdef PIRATES_VOICE
+               || row == OPT_Retirement
+#endif
+               ) {
         const char* value;
+#ifdef PIRATES_VOICE
+        if (row == OPT_Retirement) {
+            value = g_bDelayedRetirement ? "Delayed (51)" : "Original (39)";
+        } else
+#endif
         if (row == OPT_Aging) {
             value = g_agingPercent >= AGING_PERCENT_DEFAULT  ? "Normal"
                     : g_agingPercent >= AGING_PERCENT_SLOWER ? "Slower (3/4)"
@@ -1903,6 +1929,9 @@ void RunOptionsPage(bool filesEnabled)
         case INPUT_KEY_REGION + OPT_DisguisesOnFoot:
         case INPUT_KEY_REGION + OPT_AttackMakesWanted:
         case INPUT_KEY_REGION + OPT_EndlessWars:
+#ifdef PIRATES_VOICE
+        case INPUT_KEY_REGION + OPT_CharacterVocals:
+#endif
         case INPUT_KEY_REGION + OPT_EnemyMerchantsRefuse: {
             // A Challenge check box: at once (Iron-man: the next career that starts; the running one keeps its own).
             bool* setting = FindChallengeCheckRow(key - INPUT_KEY_REGION)->setting;
@@ -1920,6 +1949,13 @@ void RunOptionsPage(bool filesEnabled)
                                                                       : AGING_PERCENT_DEFAULT;
             QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
             break;
+#ifdef PIRATES_VOICE
+        case INPUT_KEY_REGION + OPT_Retirement:
+            // Delayed (hibachirat's ages) and the original's; health and the head follow at once.
+            g_bDelayedRetirement = !g_bDelayedRetirement;
+            QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
+            break;
+#endif
         case INPUT_KEY_REGION + OPT_ShotSpeed:
             // Normal, 3, 5 and 10 times, and round again; taken by the next battle.
             g_shotSpeedMultiplier = g_shotSpeedMultiplier < SHOT_SPEED_FAST      ? SHOT_SPEED_FAST

@@ -47,6 +47,9 @@ enum eOptionRow {
     OPT_HeadphoneAudio,       // audio/AudioDriver.h's g_headphoneAudio, a choice; the next start. Shown only where
                               // the audio has a 3D back end (MilesHeadphoneAudioAvailable)
 #endif
+#ifdef PIRATES_VOICE
+    OPT_CharacterVocals,      // hibachirat-pirates: audio/Voice.h's g_bCharacterVocals, a check box
+#endif
     OPT_ExitAudioSettings,
 #ifdef PIRATES_MODERN
     // The Challenge settings (game/Challenge.h), on two pages: headings (IsOptionHeading), check boxes and choices
@@ -54,6 +57,9 @@ enum eOptionRow {
     OPT_ChallengeCareer,      // heading
     OPT_IronMan,              // taken by the next career that starts
     OPT_Aging,
+#ifdef PIRATES_VOICE
+    OPT_Retirement,           // hibachirat-pirates: game/GameState.h's g_bDelayedRetirement, a choice
+#endif
     OPT_ChallengeCrew,        // heading
     OPT_CrewHappiness,
     OPT_ChallengeBattle,      // heading

@@ -372,6 +372,8 @@ int ReplyLeftMs() {
 
 }  // namespace
 
+bool g_bCharacterVocals = true;
+
 static const char* s_sceneSpeaker = NULL;  // VoiceSpeakerScope's
 static bool s_voiceFree = false;          // the voice playing is VoiceSay's or VoiceCaption's, not a box's
 static std::string s_captionPending;      // a caption's key, said when the one before it ends
@@ -395,6 +397,9 @@ static std::vector<std::vector<VoicePart> > s_remembered;
 enum { VOICE_REMEMBERED = 8 };
 
 static bool HasSpeaker(const VoicePart* parts, int count) {
+    if (!g_bCharacterVocals) {
+        return false;
+    }
     if (!s_voiceLoaded) {
         LoadManifest();
     }
@@ -482,6 +487,9 @@ void VoiceRecordText(const char* output, const char* format, const char* text, b
 // Says parts[0..count): their clips joined into one sample, after leadInMs of silence. nation: the voice's nation,
 // -1 for the town's. True when it plays.
 static bool SpeakParts(const VoicePart* parts, int count, bool once, int nation, int leadInMs) {
+    if (!g_bCharacterVocals) {
+        return false;
+    }
     if (!s_voiceLoaded) {
         LoadManifest();
     }
@@ -795,7 +803,7 @@ void VoiceCaptionTick() {
 }
 
 void VoiceBoxScope::Reply(const char* choice) {
-    if (choice == NULL) {
+    if (choice == NULL || !g_bCharacterVocals) {
         return;
     }
     if (!s_voiceLoaded) {

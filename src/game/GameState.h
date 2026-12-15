@@ -55,6 +55,10 @@ int GetAgeLevel();
 #ifdef PIRATES_VOICE
 // The player's age as his health and his head see it (Medicine and the Challenge aging rate slow it).
 int GetHealthAge();
+// hibachirat's mod (Config.ini [HibachiratMod] DelayedRetirement, the Challenge page's Forced Retirement): true (the default),
+// health and the player's head follow hibachirat's ages and a captain is retired at 51; false, the original's 3-year
+// health steps (retired at 39) and heads.
+extern bool g_bDelayedRetirement;
 #endif
 int GetAvailableCargoSpace(bool bIncludeLastShip);
 int GetCrewCapacity(bool bIncludeLastShip);

@@ -32,6 +32,10 @@
 
 #ifdef PIRATES_VOICE
 
+// Config.ini [HibachiratMod] CharacterVocals, the Audio page's Character Vocals: true (the default), the characters speak;
+// false, nothing of ours is said and the game's own vocals (its invented language) play as in the original.
+extern bool g_bCharacterVocals;
+
 // core/TextFormat: a format string was expanded into the formatter's output.
 void VoiceRecordText(const char* output, const char* format, const char* text, bool append);
 

@@ -10,6 +10,10 @@
 
 #include "audio/AudioManager.h"
 #include "audio/AudioSystem.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#include "game/GameState.h"
+#endif
 #include "cheats/CheatCommands.h"
 #include "core/FileStream.h"
 #include "core/IniFile.h"
@@ -227,6 +231,14 @@ static const char* const CONFIG_ENEMY_MERCHANTS_REFUSE = "EnemyMerchantsRefuse";
 static const char* const CONFIG_IRON_MAN = "IronMan";
 static void LoadChallengeOptions(IniFile* ini, const String& path);
 static void WriteChallengeOptions(IniFile* ini);
+#ifdef PIRATES_VOICE
+// hibachirat's mod (hibachirat-pirates): the [HibachiratMod] group.
+static const char* const s_hibachiratModGroup = "HibachiratMod";
+static const char* const CONFIG_DELAYED_RETIREMENT = "DelayedRetirement";  // game/GameState.h's g_bDelayedRetirement
+static const char* const CONFIG_CHARACTER_VOCALS = "CharacterVocals";      // audio/Voice.h's g_bCharacterVocals
+static void LoadHibachiratModOptions(IniFile* ini, const String& path);
+static void WriteHibachiratModOptions(IniFile* ini);
+#endif
 
 // The keys the original does not have, other than the gameplay fixes', are in their own group.
 static const char* const s_modernGroup = "Modern";
@@ -550,6 +562,9 @@ void LoadConfigFile(const char* fileName) {
         LoadFixOptions(&ini, path);
         LoadChallengeOptions(&ini, path);
 #endif
+#ifdef PIRATES_VOICE
+        LoadHibachiratModOptions(&ini, path);
+#endif
     }
     if (g_windowWidth == 0) {
         g_bRecreateConfigFile = true;
@@ -695,6 +710,9 @@ void WriteConfigFile(const char* fileName) {
     WriteFixOptions(&ini);
     WriteChallengeOptions(&ini);
 #endif
+#ifdef PIRATES_VOICE
+    WriteHibachiratModOptions(&ini);
+#endif
     ini.Save(path.m_chars, false);
 }
 
@@ -827,6 +845,35 @@ static void LoadChallengeOptions(IniFile* ini, const String& path) {
         ini->Save(path.m_chars, false);
     }
 }
+
+#ifdef PIRATES_VOICE
+// Reads the [HibachiratMod] group, as LoadChallengeOptions reads [Challenge].
+static void LoadHibachiratModOptions(IniFile* ini, const String& path) {
+    bool missing = false;
+    int value;
+    ini->AddGroup(s_hibachiratModGroup);
+    if (ini->GetInt(CONFIG_DELAYED_RETIREMENT, &value)) {
+        g_bDelayedRetirement = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_CHARACTER_VOCALS, &value)) {
+        g_bCharacterVocals = value != 0;
+    } else {
+        missing = true;
+    }
+    if (missing) {
+        WriteHibachiratModOptions(ini);
+        ini->Save(path.m_chars, false);
+    }
+}
+
+static void WriteHibachiratModOptions(IniFile* ini) {
+    ini->AddGroup(s_hibachiratModGroup);
+    WriteConfigBool(ini, CONFIG_DELAYED_RETIREMENT, g_bDelayedRetirement);
+    WriteConfigBool(ini, CONFIG_CHARACTER_VOCALS, g_bCharacterVocals);
+}
+#endif
 
 static void WriteChallengeOptions(IniFile* ini) {
     ini->AddGroup(s_challengeGroup);
