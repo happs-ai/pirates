@@ -60,8 +60,8 @@ public:
     explicit VoiceBoxScope(bool once = false);
     ~VoiceBoxScope();
     // The player chose this line of the box: said in the player's voice if the manifest has it (keyed by
-    // "reply:" + its letters and digits in lower case, as a caption is), on after the box closes; the next voice
-    // waits for it.
+    // "reply:" + its letters in lower case, as a caption is but without digits: a line showing a token's value has a
+    // key for each value), on after the box closes; the next voice waits for it.
     void Reply(const char* choice);
 
 private:

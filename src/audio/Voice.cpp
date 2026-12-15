@@ -737,14 +737,15 @@ void VoiceHush() {
 }
 
 // The text's letters and digits, lower case, after prefix: a caption's or a reply's key, whatever became of its
-// apostrophes and line breaks.
-static std::string LettersKey(const char* prefix, const char* text) {
+// apostrophes and line breaks. digits false: a reply's, which leaves out the numbers a choice shows ("Attack the town.
+// (40 pirates vs. 60 soldiers)"); they are not said.
+static std::string LettersKey(const char* prefix, const char* text, bool digits = true) {
     std::string key = prefix;
     for (const char* p = text; *p != '\0'; p++) {
         char c = *p;
         if (c >= 'A' && c <= 'Z') {
             key += (char)(c - 'A' + 'a');
-        } else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+        } else if ((c >= 'a' && c <= 'z') || (digits && c >= '0' && c <= '9')) {
             key += c;
         }
     }
@@ -800,11 +801,12 @@ void VoiceBoxScope::Reply(const char* choice) {
     if (!s_voiceLoaded) {
         LoadManifest();
     }
-    std::string key = LettersKey("reply:", choice);
+    std::string key = LettersKey("reply:", choice, false);
     char hex[16];
     sprintf(hex, "spk.%08x", Fnv1a(key.c_str()));
     if (s_voiceManifest.find(hex) == s_voiceManifest.end()) {
-        return;  // not a reply we voice (a menu's line, a trade)
+        VoiceLog("reply (none) %s: %s\n", key.c_str(), Escaped(choice).c_str());  // a menu's line, a trade
+        return;
     }
     VoiceLog("reply: %s\n", Escaped(choice).c_str());
     StopReply();
