@@ -298,11 +298,11 @@ void SceneModel::SetZRotation(int angle) {
 
 #ifdef PIRATES_VOICE
 // hibachirat's mod: the player's head by his age (GetHealthAge, which his health follows too: game/GameState.cpp), on
-// hibachirat's brackets: yng to 27, mid 28-35, old 36-43, and two heads of ours, fail 44-52 and eld from 53. A head of
+// hibachirat's brackets: yng to 27, mid 28-35, old 36-43, and two heads of ours, fail 44-50 and eld from 51. A head of
 // ours is used only when installed (Assets\mods), else the one before; the ragged heads (prison, marooned) stop at
 // old: the game has no others. The player's own (aging == g_player.aging, as every caller passes); another aging
 // keeps the game's head.
-static const int s_playerHeadFromAge[4] = {28, 36, 44, 53};
+static const int s_playerHeadFromAge[4] = {28, 36, 44, 51};
 static const char* const s_playerHeadNames[5] = {"yng", "mid", "old", "fail", "eld"};
 
 const char* PlayerHeadAge(int aging, bool rags) {
