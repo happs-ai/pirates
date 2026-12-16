@@ -184,7 +184,13 @@ static void DrawConsole() {
     int screenY;
     int screenWidth;
     int screenHeight;
+#ifdef PIRATES_VOICE
+    // Within what the held frame's black bars leave (a 4:3 painting's pillarbox: the pause menu, the town's dock): laid
+    // out across the whole screen, the start of every line was under the left bar.
+    GetLastFrameVisibleHudRect(&screenX, &screenY, &screenWidth, &screenHeight);
+#else
     GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
+#endif
     // The interface camera sees the HUD in perspective (InitEngine): the console, drawn in front of everything else
     // (CONSOLE_DEPTH_FIRST), is nearer to it than the HUD's plane, and would come out magnified about the screen's
     // centre, its text running off the left edge. It is laid out that much nearer the centre, and smaller, so that

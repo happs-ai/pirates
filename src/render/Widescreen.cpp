@@ -7,6 +7,8 @@
 #include "render/Renderer.h"
 #include "render/SceneLighting.h"
 
+#include <math.h>
+
 // The 4:3 interface plane's half height in its camera's frustum (its half width is 0.5).
 static const float s_interfaceHalfHeight = 0.375f;
 static const float s_interfaceHalfWidth = 0.5f;
@@ -219,6 +221,32 @@ void ClearPillarbox() {
 void BeginFramePillarbox() {
     s_bLastPillarboxed = false;
 }
+
+#ifdef PIRATES_VOICE
+void GetLastFrameVisibleHudRect(int* x, int* y, int* width, int* height) {
+    // DrawAspectBars' visible rectangle, with the last frame's pillarbox.
+    int visibleWidth = g_windowWidth;
+    int visibleHeight = g_windowHeight;
+    float cap = s_sceneAspectCaps[g_cameraDepth];
+    if (cap > 0.0f && g_windowWidth > g_windowHeight * cap) {
+        visibleWidth = (int)(g_windowHeight * cap + 0.5f);
+    }
+    if (s_bLastPillarboxed) {
+        if (visibleWidth > GetInterfacePixelWidth()) {
+            visibleWidth = GetInterfacePixelWidth();
+        }
+        visibleHeight = GetInterfacePixelHeight();
+    }
+    float left = (float)((g_windowWidth - visibleWidth) / 2 - GetInterfacePixelLeft());
+    float top = (float)((g_windowHeight - visibleHeight) / 2 - GetInterfacePixelTop());
+    float toHudX = (float)g_interfaceWidth / GetInterfacePixelWidth();
+    float toHudY = (float)g_interfaceHeight / GetInterfacePixelHeight();
+    *x = (int)ceilf(left * toHudX);
+    *y = (int)ceilf(top * toHudY);
+    *width = (int)floorf((left + visibleWidth) * toHudX) - *x;
+    *height = (int)floorf((top + visibleHeight) * toHudY) - *y;
+}
+#endif
 
 void DrawLastFrameAspectBars() {
     bool pillarboxed = s_bPillarboxed;

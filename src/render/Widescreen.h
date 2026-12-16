@@ -41,6 +41,12 @@ void GetInterfaceFrustum(float* halfWidth, float* halfHeight);
 // The whole screen in HUD units: (0, 0, g_interfaceWidth, g_interfaceHeight) at 4:3, starting left of (or above) the
 // HUD's origin on another shape, rounded outwards. For what has to cover the screen: fades, flashes, frame captures.
 void GetHudScreenRect(int* x, int* y, int* width, int* height);
+#ifdef PIRATES_VOICE
+// What of the screen DrawLastFrameAspectBars leaves to be seen, in HUD units, rounded inwards: the whole screen, or
+// the interface rectangle when the last frame showed a 4:3 painting, or the scene's aspect cap. For an overlay drawn
+// over a held frame (the cheat console), which the bars would otherwise cut off.
+void GetLastFrameVisibleHudRect(int* x, int* y, int* width, int* height);
+#endif
 // A point of the back buffer given as fractions of its width and height (fy from the top), in HUD units.
 void ScreenFractionToHud(float fx, float fy, int* hudX, int* hudY);
 // A HUD point in back-buffer pixels.
