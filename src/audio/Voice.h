@@ -22,10 +22,13 @@
 //   <fmt>~<v1>|<v2>    a whole-line clip for these token values (lowercased, spaces as _, @PCNAME left out);
 //                      tried before the pieces
 //   <fmt>.<n>          the clip for the format's n-th piece (pieces: the text between @TOKENs, and the tokens);
-//                      "-" for a token piece the line does not say (its value clip is skipped)
-//   <spk>.<TOKEN>.<v>  the clip for a token's value in that voice, v lowercased, e.g. governor.RANK.captain
+//                      "-" for a token piece the line does not say (its value clip is skipped); "~m" for one
+//                      the sentence goes on after: its value's "~m" clip (and number chunks') is said if there is one
+//   <spk>.<TOKEN>.<v>  the clip for a token's value in that voice, v lowercased, e.g. governor.RANK.captain;
+//                      <spk>.<TOKEN>.<v>~m: the same cut out of a line, said on (not as the sentence's end)
 //   <spk>.WORD.<w>     numbers, for an @NUM with no clip, in chunks: 0..99 ("fifty-eight"), "<1..9>_hundred",
-//                      "<1..99>_thousand"; a missing chunk is said by its words ("fifty", "eight", "hundred")
+//                      "<1..99>_thousand"; a missing chunk is said by its words ("fifty", "eight", "hundred");
+//                      <spk>.WORD.<w>~m as above
 // <fmt> is the FNV-1a 32 of the format string as 8 lower-case hex digits (a movie subtitle's: see VoiceCaption).
 // Any key may be followed by "@n<nation>" (eNation of the town last visited), which is tried first. Clips are PCM
 // .wav, all in one format.

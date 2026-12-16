@@ -24,6 +24,7 @@ enum {
     VOICE_FORMAT_SIZE = 1024,
     VOICE_TEXT_SIZE = 2048,
     VOICE_LEAD_IN_MS = 250,  // a breath before the line starts
+    VOICE_OVERLAP_MS = 12,   // joined clips overlap by this much (AppendOverlapped)
 };
 
 struct VoicePart {
@@ -335,6 +336,27 @@ bool ReadWav(const std::string& path, WavPcm* out) {
     return haveFmt && haveData && out->fmt[0] == 1 && out->fmt[1] == 0;
 }
 
+// Appends a clip's PCM to pcm, its first VOICE_OVERLAP_MS mixed into the end of what is there: a clip cut out of a
+// sentence (tools/voice_engines.py cut_spans) is faded at a cut through sound, so two such cuts make a crossfade;
+// clips said alone start and end in silence, which the mix leaves as it is. 16-bit PCM only, else just appended.
+void AppendOverlapped(std::vector<unsigned char>* pcm, const WavPcm& clip, size_t lead) {
+    unsigned int rate = clip.fmt[4] | (clip.fmt[5] << 8) | (clip.fmt[6] << 16) | ((unsigned int)clip.fmt[7] << 24);
+    unsigned int align = clip.fmt[12] | (clip.fmt[13] << 8);
+    unsigned int bits = clip.fmt[14] | (clip.fmt[15] << 8);
+    size_t overlap = (size_t)rate * VOICE_OVERLAP_MS / 1000 * align;
+    if (bits != 16 || overlap > clip.data.size() || overlap > pcm->size() - lead) {
+        overlap = 0;
+    }
+    unsigned char* tail = pcm->data() + pcm->size() - overlap;
+    for (size_t i = 0; i + 1 < overlap; i += 2) {
+        int s = (short)(tail[i] | (tail[i + 1] << 8)) + (short)(clip.data[i] | (clip.data[i + 1] << 8));
+        s = s < -32768 ? -32768 : (s > 32767 ? 32767 : s);
+        tail[i] = (unsigned char)(s & 0xff);
+        tail[i + 1] = (unsigned char)((s >> 8) & 0xff);
+    }
+    pcm->insert(pcm->end(), clip.data.begin() + overlap, clip.data.end());
+}
+
 void Put32(std::vector<unsigned char>* v, unsigned int x) {
     for (int i = 0; i < 4; i++) {
         v->push_back((unsigned char)(x >> (8 * i)));
@@ -560,17 +582,28 @@ static bool SpeakParts(const VoicePart* parts, int count, bool once, int nation,
         for (size_t k = 0; k < pieces.size(); k++) {
             char index[16];
             sprintf(index, ".%d", (int)k);
+            // "~m": more of the sentence follows this token's value, so its clip cut from within a line
+            // (<key>~m) is said if there is one; the plain clip was said alone and ends as a sentence does.
+            const char* mid = "";
             if (pieces[k].token) {
                 // "-": a token the spoken line leaves out, though the speaker has clips for it.
-                const std::string* silent = Lookup(prefix + hex + index, nation);
-                if (silent != NULL && *silent == "-") {
+                const std::string* marker = Lookup(prefix + hex + index, nation);
+                if (marker != NULL && *marker == "-") {
                     VoiceLog("    piece @%s silent\n", pieces[k].text.c_str());
                     continue;
+                }
+                if (marker != NULL && *marker == "~m") {
+                    mid = "~m";
                 }
             }
             std::string key = pieces[k].token ? *speaker + "." + pieces[k].text + "." + Lower(values[k])
                                               : prefix + hex + index;
-            const std::string* file = Lookup(key, nation);
+            const std::string* file = *mid ? Lookup(key + mid, nation) : NULL;
+            if (file != NULL) {
+                key += mid;
+            } else {
+                file = Lookup(key, nation);
+            }
             VoiceLog("    piece %s -> %s\n", key.c_str(), file != NULL ? file->c_str() : "(none)");
             if (file != NULL) {
                 files.push_back(*file);
@@ -586,7 +619,11 @@ static bool SpeakParts(const VoicePart* parts, int count, bool once, int nation,
                     std::vector<std::string> chunks;
                     NumberChunks(atol(digits.c_str()), &chunks);
                     for (size_t c = 0; c < chunks.size(); c++) {
-                        const std::string* chunkFile = Lookup(*speaker + ".WORD." + chunks[c], nation);
+                        const std::string* chunkFile = *mid ? Lookup(*speaker + ".WORD." + chunks[c] + mid, nation) : NULL;
+                        if (chunkFile == NULL) {
+                            chunkFile = Lookup(*speaker + ".WORD." + chunks[c], nation);
+                        }
+                        VoiceLog("      %s%s -> %s\n", chunks[c].c_str(), mid, chunkFile != NULL ? chunkFile->c_str() : "(none)");
                         if (chunkFile != NULL) {
                             files.push_back(*chunkFile);
                             continue;
@@ -630,6 +667,7 @@ static bool SpeakParts(const VoicePart* parts, int count, bool once, int nation,
     // Join the clips into one in-memory .wav, after a lead-in of silence.
     WavPcm first;
     std::vector<unsigned char> pcm;
+    size_t leadBytes = 0;
     for (size_t i = 0; i < files.size(); i++) {
         WavPcm clip;
         if (!ReadWav(s_voiceDir + files[i], &clip)) {
@@ -642,9 +680,10 @@ static bool SpeakParts(const VoicePart* parts, int count, bool once, int nation,
             unsigned int rate = first.fmt[4] | (first.fmt[5] << 8) | (first.fmt[6] << 16) | ((unsigned int)first.fmt[7] << 24);
             unsigned int align = first.fmt[12] | (first.fmt[13] << 8);
             pcm.assign((size_t)rate * (VOICE_LEAD_IN_MS + leadInMs + ReplyLeftMs()) / 1000 * align, 0);
+            leadBytes = pcm.size();
             pcm.insert(pcm.end(), first.data.begin(), first.data.end());
         } else if (memcmp(clip.fmt, first.fmt, 16) == 0) {
-            pcm.insert(pcm.end(), clip.data.begin(), clip.data.end());
+            AppendOverlapped(&pcm, clip, leadBytes);
         } else {
             VoiceLog("  clip %s is in another format, skipped\n", files[i].c_str());
         }
