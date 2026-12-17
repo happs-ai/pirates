@@ -84,6 +84,10 @@ bool VoiceSay(int nation, int delayMs);
 // dance/Dance.cpp: the daughter's cheer when she is delighted ("dance:delighted"), in place of her stock one; the
 // console's "voice". True when it plays.
 bool VoiceSayOneOf(const char* key);
+// audio/AudioManager Shutdown, before Miles closes (a career's start, a loaded game, the main menu, the end): stops
+// and releases every sample of ours. Miles frees them with its driver; a handle kept past that (the player's last
+// reply) crashed the next voice, which asks how much of the reply is left.
+void VoiceAudioShutdown();
 // Stops what VoiceSay, VoiceSayDrawn or VoiceCaption are saying (a box's voice is left alone).
 void VoiceHush();
 // A text made earlier and drawn now (a duel's challenge, duel/DuelIntro PlayDuelIntro's caption): said if it is one

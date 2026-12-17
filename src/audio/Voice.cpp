@@ -834,6 +834,13 @@ void VoiceSayDrawn(const char* text) {
     }
 }
 
+void VoiceAudioShutdown() {
+    StopVoice();
+    StopReply();
+    s_voiceFree = false;
+    s_captionPending.clear();
+}
+
 void VoiceHush() {
     if (s_voiceFree) {
         StopVoice();

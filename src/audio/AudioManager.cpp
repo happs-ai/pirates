@@ -10,6 +10,9 @@
 #include "audio/AudioDriver.h"
 #endif
 #include "audio/SharedSoundData.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#endif
 #include "core/AssetIndex.h"
 #include "platform/WinMain.h"
 
@@ -178,6 +181,9 @@ bool AudioManager::Init() {
 }
 
 void AudioManager::Shutdown() {
+#ifdef PIRATES_VOICE
+    VoiceAudioShutdown();  // hibachirat-pirates: our samples go before Miles frees them
+#endif
     PostSessionSoundCommand(m_queue, AC_ReleaseSound2D, &g_menuHighlightSound);
     PostSessionSoundCommand(m_queue, AC_ReleaseSound2D, &g_menuRefusedSound);
     PostSessionSoundCommand(m_queue, AC_ReleaseSound2D, &g_menuSelectSound);
