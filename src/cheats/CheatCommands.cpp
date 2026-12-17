@@ -22,6 +22,7 @@
 #include "game/MonthlyUpdate.h"
 #include "game/ShipSpawn.h"
 #ifdef PIRATES_VOICE
+#include "audio/Voice.h"
 #include "game/SaveGame.h"
 #include "menu/LoadSaveMenu.h"
 #endif
@@ -1047,6 +1048,17 @@ static bool CmdSave(int, char** argv, CheatOutput& out) {
     out.Print("Saved to %s.", name);
     return true;
 }
+
+// `voice <key>`: says a keyed line (Voice.h VoiceSayOneOf: "dance:delighted" picks one of the daughter's cheers,
+// "reply:sailaway" the captain's), in the voice of the town last visited.
+static bool CmdVoice(int, char** argv, CheatOutput& out) {
+    if (!VoiceSayOneOf(argv[1])) {
+        out.Print("No line %s, or Character Vocals off (voice.log says which).", argv[1]);
+        return false;
+    }
+    out.Print("Saying %s.", argv[1]);
+    return true;
+}
 #endif
 static bool CmdWhere(int, char**, CheatOutput& out) {
     int month = g_elapsedGameTicks / TICKS_PER_MONTH % 12 + 1;
@@ -1282,6 +1294,7 @@ static const CheatCommand s_cheatCommands[] = {
     {"where", "", "the fleet's place, the date and the scene", CmdWhere, 0, {}},
 #ifdef PIRATES_VOICE
     {"save", "<slot>", "saves the game to a slot of the Save page", CmdSave, 1, {}},
+    {"voice", "<key>", "says a keyed voice line (dance:delighted, reply:sailaway)", CmdVoice, 1, {}},
 #endif
     {"log", "[n]", "the last log entries", CmdLog, 0, {}},
     {"timescale", "<n>", "the scenes' clock (1 normal)", CmdTimeScale, 1, {}},

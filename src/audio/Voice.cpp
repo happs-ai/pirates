@@ -307,34 +307,64 @@ struct WavPcm {
     std::vector<unsigned char> data;
 };
 
+// A .wav in memory: its fmt and data chunks. PCM only (format tag 1).
+static bool ParseWav(const unsigned char* p, size_t size, WavPcm* out) {
+    if (size < 12 || memcmp(p, "RIFF", 4) != 0 || memcmp(p + 8, "WAVE", 4) != 0) {
+        return false;
+    }
+    bool haveFmt = false;
+    size_t at = 12;
+    while (at + 8 <= size) {
+        unsigned int chunk = p[at + 4] | (p[at + 5] << 8) | (p[at + 6] << 16) | ((unsigned int)p[at + 7] << 24);
+        const unsigned char* body = p + at + 8;
+        size_t left = size - at - 8;
+        if (memcmp(p + at, "fmt ", 4) == 0 && chunk >= 16 && chunk <= left) {
+            memcpy(out->fmt, body, 16);
+            haveFmt = true;
+        } else if (memcmp(p + at, "data", 4) == 0) {
+            if (chunk > left) {
+                chunk = (unsigned int)left;  // a stream's writer may leave the size unset
+            }
+            out->data.assign(body, body + chunk);
+            return haveFmt && out->fmt[0] == 1 && out->fmt[1] == 0;
+        }
+        at += 8 + (size_t)chunk + (chunk & 1);
+    }
+    return false;
+}
+
+// A clip: a .wav, or an .ogg (Ogg Vorbis, about a sixth of the size: the voice pack's), decoded by Miles' own codec
+// (miles9\mss64ogg.asi, which the build copies beside the exe).
 bool ReadWav(const std::string& path, WavPcm* out) {
     FILE* f = fopen(path.c_str(), "rb");
     if (f == NULL) {
         return false;
     }
-    unsigned char header[12];
-    bool ok = fread(header, 1, 12, f) == 12 && memcmp(header, "RIFF", 4) == 0 && memcmp(header + 8, "WAVE", 4) == 0;
-    bool haveFmt = false, haveData = false;
-    while (ok && !haveData) {
-        unsigned char chunk[8];
-        if (fread(chunk, 1, 8, f) != 8) {
-            break;
-        }
-        unsigned int size = chunk[4] | (chunk[5] << 8) | (chunk[6] << 16) | ((unsigned int)chunk[7] << 24);
-        if (memcmp(chunk, "fmt ", 4) == 0 && size >= 16) {
-            ok = fread(out->fmt, 1, 16, f) == 16 && fseek(f, (long)(size - 16 + (size & 1)), SEEK_CUR) == 0;
-            haveFmt = ok;
-        } else if (memcmp(chunk, "data", 4) == 0) {
-            out->data.resize(size);
-            ok = fread(out->data.data(), 1, size, f) == size;
-            haveData = ok;
-        } else {
-            ok = fseek(f, (long)(size + (size & 1)), SEEK_CUR) == 0;
+    std::vector<unsigned char> file;
+    if (fseek(f, 0, SEEK_END) == 0) {
+        long size = ftell(f);
+        if (size > 0 && fseek(f, 0, SEEK_SET) == 0) {
+            file.resize((size_t)size);
+            if (fread(file.data(), 1, file.size(), f) != file.size()) {
+                file.clear();
+            }
         }
     }
     fclose(f);
-    // PCM only (format tag 1).
-    return haveFmt && haveData && out->fmt[0] == 1 && out->fmt[1] == 0;
+    if (file.empty()) {
+        return false;
+    }
+    if (path.size() > 4 && _stricmp(path.c_str() + path.size() - 4, ".ogg") == 0) {
+        void* wav = NULL;
+        U32 wavSize = 0;
+        if (AIL_decompress_ASI(file.data(), (U32)file.size(), ".ogg", &wav, &wavSize, NULL) == 0 || wav == NULL) {
+            return false;
+        }
+        bool ok = ParseWav((const unsigned char*)wav, wavSize, out);
+        AIL_mem_free_lock(wav);
+        return ok;
+    }
+    return ParseWav(file.data(), file.size(), out);
 }
 
 // Appends a clip's PCM to pcm, its first VOICE_OVERLAP_MS mixed into the end of what is there: a clip cut out of a
@@ -694,6 +724,7 @@ static bool SpeakParts(const VoicePart* parts, int count, bool once, int nation,
             VoiceLog("  unreadable clip %s\n", files[i].c_str());
             continue;
         }
+        VoiceLog("  clip %s: %u bytes of sound\n", files[i].c_str(), (unsigned int)clip.data.size());
         if (pcm.empty() && first.data.empty()) {
             first.data.swap(clip.data);
             memcpy(first.fmt, clip.fmt, 16);
@@ -867,6 +898,48 @@ void VoiceCaptionTick() {
         s_captionPending.clear();
         SayCaption(key);
     }
+}
+
+static bool HasKeyedLine(const std::string& key) {
+    char hex[16];
+    sprintf(hex, "spk.%08x", Fnv1a(key.c_str()));
+    return s_voiceManifest.find(hex) != s_voiceManifest.end();
+}
+
+bool VoiceSayOneOf(const char* key) {
+    if (key == NULL || !g_bCharacterVocals) {
+        return false;
+    }
+    if (!s_voiceLoaded) {
+        LoadManifest();
+    }
+    std::string chosen = key;
+    if (!HasKeyedLine(chosen)) {
+        int count = 0;
+        char name[VOICE_FORMAT_SIZE];
+        for (;;) {
+            snprintf(name, sizeof(name), "%s%d", key, count + 1);
+            if (!HasKeyedLine(name)) {
+                break;
+            }
+            count++;
+        }
+        if (count == 0) {
+            VoiceLog("say one of %s: (none)\n", key);
+            return false;
+        }
+        // its own generator: the game's rand() draws stay as they were
+        static unsigned int s_pick = GetTickCount();
+        s_pick = s_pick * 1103515245u + 12345u;
+        snprintf(name, sizeof(name), "%s%d", key, (int)((s_pick >> 16) % (unsigned int)count) + 1);
+        chosen = name;
+    }
+    VoiceLog("say one of %s: %s\n", key, chosen.c_str());
+    if (!SayKeyed(chosen)) {
+        return false;
+    }
+    s_voiceFree = true;
+    return true;
 }
 
 void VoiceBoxScope::Reply(const char* choice) {

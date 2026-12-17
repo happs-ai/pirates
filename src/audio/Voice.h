@@ -79,6 +79,11 @@ private:
 // in the voice of the given nation (-1: the town's), after delayMs (the caption shows up later than its shot), until
 // it ends, VoiceHush, or another voice. True when it plays.
 bool VoiceSay(int nation, int delayMs);
+// A line keyed by name, not shown anywhere (lines.json "format": the key): key itself if the manifest has it, else
+// one of key1, key2, ... at random. In the voice of the town's nation, until it ends, VoiceHush or another voice.
+// dance/Dance.cpp: the daughter's cheer when she is delighted ("dance:delighted"), in place of her stock one; the
+// console's "voice". True when it plays.
+bool VoiceSayOneOf(const char* key);
 // Stops what VoiceSay, VoiceSayDrawn or VoiceCaption are saying (a box's voice is left alone).
 void VoiceHush();
 // A text made earlier and drawn now (a duel's challenge, duel/DuelIntro PlayDuelIntro's caption): said if it is one

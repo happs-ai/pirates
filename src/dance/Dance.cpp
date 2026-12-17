@@ -9,6 +9,9 @@
 #include "audio/AudioManager.h"
 #include "audio/AudioQueue.h"
 #include "audio/AudioScripts.h"
+#ifdef PIRATES_VOICE
+#include "audio/Voice.h"
+#endif
 #include "audio/GameAudio.h"
 #include "audio/SceneSounds.h"
 #include "battle/BattleSetup.h"
@@ -862,7 +865,14 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                         if (reaction == -1 && streak > streakGoal) {
                             reaction = DAUGHTER_ANIM_DELIGHTED;
                             reactionMs = 0;
-                            switch (rand() % 3) {
+                            int cheer = rand() % 3;
+#ifdef PIRATES_VOICE
+                            // hibachirat-pirates: she says one of her own cheers instead (half of them with a laugh)
+                            if (VoiceSayOneOf("dance:delighted")) {
+                                cheer = -1;
+                            }
+#endif
+                            switch (cheer) {
                                 case 0:
                                     QueuePlaySound2D(S2D_Dance_FemalePos1, -1, -1, -1, NULL, -1.0f, beauty);
                                     break;
