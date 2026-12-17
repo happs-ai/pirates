@@ -5,9 +5,14 @@
 # Windows (Pirates64.7z, build.py -b) is built today. Linux x64 and macOS arm64 follow once the mod builds there
 # (PIRATES_VOICE is on only in the Windows build so far, and their Miles has no Ogg decoder).
 #
-# What it can do: the build job checks out and compiles with a read-only token. With a release name given, the last
-# job makes a *draft* release of this commit with the files attached; a draft is seen only by the repo's maintainers
-# until one presses "Publish release". Without one, the files are kept as the run's artifacts (14 days).
+# What it can do: the build job checks out and compiles with a read-only token. With a version given, the last job
+# makes a *draft* release of this commit with the files attached; a draft is seen only by the repo's maintainers until
+# one presses "Publish release". Without one, the files are kept as the run's artifacts (14 days).
+#
+# Versions (hibachirat, 2026-12-17): the mod's own version is the tag, rat-MAJOR.MINOR.PATCH (rat-0.7.0); the release
+# is called by upstream's version with -rat after it (Pirates64 1.3.1-rat), and so is the package. Upstream's version
+# is the newest upstream release tag (plain numbers: 1.3.1) in this commit's history, read from Pannoniae/pirates, so
+# `voice` must be rebased onto an upstream release for a release to be made. The version is checked before the build.
 #
 # The actions are pinned to commits, as in upstream's release.yml, so a moved tag cannot change what runs here.
 # (upstream's release.yml and macos.yml are disabled in this fork: they would run on pushes and tags.)
@@ -20,8 +25,8 @@ on:
         description: Windows x64 (Pirates64.7z)
         type: boolean
         default: true
-      release:
-        description: Draft release name, e.g. v0.1.0 (empty = artifacts only)
+      version:
+        description: Mod version for a draft release, rat-MAJOR.MINOR.PATCH, e.g. rat-0.7.0 (empty = artifacts only)
         type: string
         default: ''
 
@@ -33,8 +38,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    name: Versions
+    runs-on: ubuntu-24.04
+    outputs:
+      upstream: ${{ steps.v.outputs.upstream }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the mod version, find upstream's
+        id: v
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --no-tags -q https://github.com/Pannoniae/pirates.git '+refs/tags/*:refs/tags/*'
+          upstream=$(git describe --tags --abbrev=0 --match '[0-9]*' HEAD 2>/dev/null || true)
+          echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
+          echo "Upstream: ${upstream:-none} ($(git describe --tags --match '[0-9]*' HEAD 2>/dev/null || echo 'no release in history'))"
+          [ -z "$VERSION" ] && exit 0
+          if ! [[ "$VERSION" =~ ^rat-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must be rat-MAJOR.MINOR.PATCH (e.g. rat-0.7.0), not '$VERSION'"; exit 1
+          fi
+          if [ -z "$upstream" ]; then
+            echo "::error::no upstream release tag in this commit's history: rebase voice onto an upstream release first"; exit 1
+          fi
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+             git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null; then
+            echo "::error::$VERSION already exists"; exit 1
+          fi
+
   windows:
     name: Windows x64 (Pirates64.7z)
+    needs: [version]
     if: inputs.windows
     runs-on: windows-2022
     timeout-minutes: 180
@@ -61,8 +100,8 @@ jobs:
 
   publish:
     name: Draft release
-    if: always() && inputs.release != '' && needs.windows.result == 'success'
-    needs: [windows]
+    if: always() && inputs.version != '' && needs.windows.result == 'success'
+    needs: [version, windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -72,12 +111,16 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # Pirates64.7z -> Pirates64-1.3.1-rat.7z, so it is not mistaken for upstream's package.
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.release }}
+          TAG: ${{ inputs.version }}
+          NAME: ${{ needs.version.outputs.upstream }}-rat
         run: |
           cd dist
+          mv Pirates64.7z "Pirates64-$NAME.7z"
           sha256sum * > SHA256SUMS.txt
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
-            --title "hibachirat-pirates $TAG" --notes "Built from $GITHUB_SHA." ./*
+            --title "Pirates64 $NAME" \
+            --notes "hibachirat-pirates $TAG, on upstream Pirates64 ${NAME%-rat}. Built from $GITHUB_SHA." ./*
