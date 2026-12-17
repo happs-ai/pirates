@@ -16,6 +16,7 @@
 
 #include "audio/AudioSystem.h"
 #include "game/GameGlobals.h"
+#include "render/SceneModelSetup.h"
 
 namespace {
 
@@ -508,6 +509,21 @@ void VoiceRecordText(const char* output, const char* format, const char* text, b
 
 // Says parts[0..count): their clips joined into one sample, after leadInMs of silence. nation: the voice's nation,
 // -1 for the town's. True when it plays.
+// The captain's voice ages with his face (hibachirat, 2026-12-16): his lines are played this much slower (pitch and pace
+// together, as a slowed tape) for each head after the young one (PlayerHeadAge: yng, mid, old, fail, eld), so in the
+// Original retirement setting, with the game's three heads, he stops at old's.
+static int CaptainSlowPercent() {
+    static const char* const heads[5] = {"yng", "mid", "old", "fail", "eld"};
+    static const int slow[5] = {0, 5, 8, 11, 14};
+    const char* head = PlayerHeadAge(g_player.aging, false);
+    for (int i = 0; i < 5; i++) {
+        if (strcmp(head, heads[i]) == 0) {
+            return slow[i];
+        }
+    }
+    return 0;
+}
+
 static bool SpeakParts(const VoicePart* parts, int count, bool once, int nation, int leadInMs) {
     if (!g_bCharacterVocals) {
         return false;
@@ -525,6 +541,7 @@ static bool SpeakParts(const VoicePart* parts, int count, bool once, int nation,
 
     std::vector<std::string> files;
     std::string boxSpeaker;  // the first speaker named in the box; shared lines ("*") are said in that voice
+    bool onlyCaptain = true;  // every line said is the player's: he ages (CaptainSlowPercent)
     for (int i = 0; i < count; i++) {
         char hex[16];
         sprintf(hex, "%08x", Fnv1a(parts[i].format));
@@ -551,6 +568,9 @@ static bool SpeakParts(const VoicePart* parts, int count, bool once, int nation,
             boxSpeaker = speakerName;
         }
         const std::string* speaker = &speakerName;
+        if (speakerName != "player") {
+            onlyCaptain = false;
+        }
         std::vector<Piece> pieces = SplitFormat(parts[i].format);
         std::vector<std::string> values(pieces.size());
         ScoreContext scoring = {&speakerName, nation};
@@ -714,6 +734,14 @@ static bool SpeakParts(const VoicePart* parts, int count, bool once, int nation,
     VolumeChannel* channel = g_audioSystem.GetChannel(VC_Sound);
     float volume = channel != NULL ? channel->GetVolume() : 1.0f;
     AIL_set_sample_volume_pan(s_voiceSample, volume < 0.0f ? 0.0f : (volume > 1.0f ? 1.0f : volume), 0.5f);
+    if (onlyCaptain) {
+        int slow = CaptainSlowPercent();
+        if (slow > 0) {
+            unsigned int rate = first.fmt[4] | (first.fmt[5] << 8) | (first.fmt[6] << 16) | ((unsigned int)first.fmt[7] << 24);
+            AIL_set_sample_playback_rate(s_voiceSample, (S32)(rate * (100 - slow) / 100));
+            VoiceLog("  the captain aged: %s head, %d%% slower\n", PlayerHeadAge(g_player.aging, false), slow);
+        }
+    }
     AIL_start_sample(s_voiceSample);
     s_voiceFree = false;
     return true;
