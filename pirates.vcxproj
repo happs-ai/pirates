@@ -207,6 +207,9 @@
       <!-- /HIGHENTROPYVA exists only for x64: the x86 linker refuses the switch in either form (LNK1246). -->
       <AdditionalOptions Condition="'$(Platform)' == 'x64'">/HIGHENTROPYVA:NO /CETCOMPAT:NO %(AdditionalOptions)</AdditionalOptions>
       <AdditionalOptions Condition="'$(Platform)' != 'x64'">/CETCOMPAT:NO %(AdditionalOptions)</AdditionalOptions>
+      <!-- hibachirat-pirates: the exe names its .pdb by file name only, not by the folder it was built in (a user
+           folder: the released exe would carry it). The debugger still finds the .pdb beside the exe. -->
+      <AdditionalOptions>/PDBALTPATH:%25_PDB%25 %(AdditionalOptions)</AdditionalOptions>
       <AdditionalDependencies>$(PiratesGamebryo122Libs);d3dx9.lib;$(PiratesD3d9Lib);dxguid.lib;dinput8.lib;$(PiratesMilesLib);$(PiratesBinkLib);SDL3.lib;winmm.lib;version.lib;shcore.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <UACExecutionLevel>AsInvoker</UACExecutionLevel>
       <!-- src/cpu_gate.cpp: checks the CPU for the AVX2 build's features before the CRT starts, then chains to
