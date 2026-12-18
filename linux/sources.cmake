@@ -573,6 +573,7 @@ set(GAME_SOURCES
   src/audio/AudioSystem.cpp
   src/audio/SharedSoundData.cpp
   src/audio/AudioDriver.cpp
+  src/audio/Voice.cpp
   src/audio/Sound.cpp
   src/audio/Sound3D.cpp
   src/audio/GameAudio.cpp
@@ -655,6 +656,7 @@ set(GAME_SOURCES
   src/render/Reflection.cpp
   src/render/SceneLighting.cpp
   src/render/Renderer.cpp
+  src/render/D3D9Loader.cpp
   src/render/SceneGraph.cpp
   src/render/SceneModel.cpp
   src/render/ScreenShot.cpp

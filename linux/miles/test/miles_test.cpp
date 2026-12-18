@@ -20,6 +20,7 @@
 
 #include <miles_ext.h>
 
+#include "decoder.h"
 #include "hrtf.h"
 #include "miles_internal.h"
 
@@ -1397,6 +1398,99 @@ static void TestMp3(HDIGDRIVER dig, const char* path, int rate) {
     TestStream(dig, path, rate);
 }
 
+// hibachirat's mod: the voice clips (Assets\voice, Ogg Vorbis) decoded by AIL_decompress_ASI into .wav images, as
+// audio/Voice.cpp asks for them. With VOICE_WAV_DIR (hibachirat-pirates' voice/out/clips) each must have exactly the
+// frames of the .wav it was encoded from (tools/voice_install.py checks the same of Windows' Miles).
+static void TestOgg(HDIGDRIVER dig, int rate) {
+    std::string manifestPath = s_gameFolder + "/Assets/voice/manifest.tsv";
+    FILE* manifest = fopen(manifestPath.c_str(), "rb");
+    if (manifest == NULL) {
+        printf("-- ogg: no %s, skipped\n", manifestPath.c_str());
+        return;
+    }
+    printf("-- ogg voice clips\n");
+    const char* wavDir = getenv("VOICE_WAV_DIR");
+    std::vector<std::string> clips;
+    char line[1024];
+    while (clips.size() < 200 && fgets(line, sizeof(line), manifest) != NULL) {
+        char* tab = strchr(line, '\t');
+        if (tab == NULL) {
+            continue;
+        }
+        std::string value = tab + 1;
+        while (!value.empty() && (value.back() == '\n' || value.back() == '\r')) {
+            value.pop_back();
+        }
+        if (value.size() > 4 && value.compare(value.size() - 4, 4, ".ogg") == 0 &&
+            std::find(clips.begin(), clips.end(), value) == clips.end()) {
+            clips.push_back(value);
+        }
+    }
+    fclose(manifest);
+    CHECK(!clips.empty(), "%d clips named in the manifest", (int)clips.size());
+    int decoded = 0, compared = 0, matched = 0;
+    std::vector<unsigned char> firstImage;
+    for (const std::string& clip : clips) {
+        std::vector<unsigned char> ogg = ReadFile(("Assets\\voice\\" + clip).c_str());
+        void* image = NULL;
+        U32 imageSize = 0;
+        WavInfo info;
+        if (AIL_decompress_ASI(ogg.data(), (U32)ogg.size(), ".ogg", &image, &imageSize, NULL) != 1 || image == NULL ||
+            !ReadWavInfo(image, &info) || info.format != WAVE_FORMAT_PCM || info.bits != 16 ||
+            44 + info.dataBytes != imageSize) {
+            printf("     %s: not decoded\n", clip.c_str());
+            AIL_mem_free_lock(image);
+            continue;
+        }
+        decoded++;
+        if (firstImage.empty()) {
+            firstImage.assign((unsigned char*)image, (unsigned char*)image + imageSize);
+        }
+        if (wavDir != NULL) {
+            std::string wavPath = std::string(wavDir) + "/" + clip.substr(0, clip.size() - 4) + ".wav";
+            FILE* file = fopen(wavPath.c_str(), "rb");
+            if (file != NULL) {
+                std::vector<unsigned char> wav;
+                fseek(file, 0, SEEK_END);
+                wav.resize(ftell(file));
+                fseek(file, 0, SEEK_SET);
+                fread(wav.data(), 1, wav.size(), file);
+                fclose(file);
+                WavInfo source;
+                compared++;
+                if (ReadWavInfo(wav.data(), &source) && source.frames == info.frames && source.rate == info.rate &&
+                    source.channels == info.channels) {
+                    matched++;
+                } else {
+                    printf("     %s: %u frames at %u Hz, the .wav %u at %u Hz\n", clip.c_str(), info.frames, info.rate,
+                           source.frames, source.rate);
+                }
+            }
+        }
+        AIL_mem_free_lock(image);
+    }
+    CHECK(decoded == (int)clips.size(), "%d of %d decoded to 16-bit PCM .wav images", decoded, (int)clips.size());
+    if (wavDir != NULL) {
+        CHECK(compared > 0 && matched == compared, "%d of %d have the frames of their .wav", matched, compared);
+    }
+    void* none = (void*)1;
+    U32 noneSize = 1;
+    CHECK(AIL_decompress_ASI("RIFF", 4, ".wav", &none, &noneSize, NULL) == 0 && none == NULL && noneSize == 0,
+          "only .ogg is decoded");
+    if (!firstImage.empty()) {
+        HSAMPLE sample = AIL_allocate_sample_handle(dig);
+        CHECK(AIL_set_named_sample_file(sample, ".wav", firstImage.data(), (U32)firstImage.size(), 0) == 1,
+              "a decoded clip loads as a sample");
+        S32 total = 0;
+        AIL_sample_ms_position(sample, &total, NULL);
+        AIL_start_sample(sample);
+        Energy all = MixUntilDone(sample, rate * 30);
+        CHECK(AIL_sample_status(sample) == SMP_DONE && all.Total() > 0.0 && abs(all.frames - total * rate / 1000) < rate / 10,
+              "it plays to the end: %d ms, %d frames, energy %.2f", total, all.frames, all.Total());
+        AIL_release_sample_handle(sample);
+    }
+}
+
 // Through an SDL audio device, in real time: the callback mixes, the sample ends, the latency is plausible.
 static void TestDevice(const std::vector<unsigned char>& wav) {
     printf("-- SDL device (driver: %s)\n", getenv("SDL_AUDIODRIVER") ? getenv("SDL_AUDIODRIVER") : "default");
@@ -1471,6 +1565,7 @@ int main(int argc, char** argv) {
     if (argc > 2) {
         TestMp3(dig, argv[2], RATE);
     }
+    TestOgg(dig, RATE);
     AIL_close_digital_driver(dig);
 
     TestDevice(wav);

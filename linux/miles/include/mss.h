@@ -122,6 +122,12 @@ DXDEC char* AILCALL AIL_set_redist_directory(char const* dir);
 DXDEC AILMEMALLOCCB AILCALL AIL_mem_use_malloc(AILMEMALLOCCB fn);
 DXDEC AILMEMFREECB AILCALL AIL_mem_use_free(AILMEMFREECB fn);
 
+// hibachirat's mod: a whole .ogg decoded into a 16-bit PCM .wav image (src/ogg.cpp), freed with AIL_mem_free_lock.
+typedef S32 (AILCALLBACK* AILLENGTHYCB)(U32 state, U32 user);
+DXDEC S32 AILCALL AIL_decompress_ASI(void const* indata, U32 insize, char const* filename_ext, void** wav,
+                                     U32* wavsize, AILLENGTHYCB callback);
+DXDEC void AILCALL AIL_mem_free_lock(void* ptr);
+
 // The digital driver: one output, always mixed in stereo at the given rate.
 DXDEC HDIGDRIVER AILCALL AIL_open_digital_driver(U32 frequency, S32 bits, S32 channel, U32 flags);
 DXDEC void AILCALL AIL_close_digital_driver(HDIGDRIVER dig);
