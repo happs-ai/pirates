@@ -2,15 +2,19 @@
 # "Packages", "Run workflow", or `gh workflow run packages.yml --ref voice`). Nothing runs for pushes, tags or pull
 # requests, so nobody else can start a build. The fork is public: GitHub's standard runners cost nothing here.
 #
-# Windows (Pirates64.7z, build.py -b) is built today. Linux x64 and macOS arm64 follow once the mod builds there
-# (PIRATES_VOICE is on only in the Windows build so far, and their Miles has no Ogg decoder).
+# Windows is built today: the program (build.py -b) and the mod's voices and art from happs-ai/hibachirat-pirates-assets
+# (internal; read with a read-only deploy key, the secret ASSETS_DEPLOY_KEY), packed together into one 7z that unpacks
+# into the game folder, plus the program alone for a player who already has these assets. Linux x64 and macOS arm64
+# follow once the mod builds there (PIRATES_VOICE is on only in the Windows build so far, and their Miles has no Ogg
+# decoder).
 #
 # What it can do: the build job checks out and compiles with a read-only token. With a version given, the last job
 # makes a *draft* release of this commit with the files attached; a draft is seen only by the repo's maintainers until
 # one presses "Publish release". Without one, the files are kept as the run's artifacts (14 days).
 #
 # Versions (hibachirat, 2026-12-17): the mod's own version is the tag, rat-MAJOR.MINOR.PATCH (rat-0.7.0); the release
-# is called by upstream's version with -rat after it (Pirates64 1.3.1-rat), and so is the package. Upstream's version
+# is called by upstream's version with -rat after it (Pirates64 1.3.1-rat), and so are the packages
+# (Pirates64-1.3.1-rat.7z with the assets, Pirates64-1.3.1-rat-program.7z without). Upstream's version
 # is the newest upstream release tag (plain numbers: 1.3.1) in this commit's history, read from Pannoniae/pirates, so
 # `voice` must be rebased onto an upstream release for a release to be made. The version is checked before the build.
 #
@@ -29,6 +33,10 @@ on:
         description: Mod version for a draft release, rat-MAJOR.MINOR.PATCH, e.g. rat-0.7.0 (empty = artifacts only)
         type: string
         default: ''
+      assets:
+        description: Branch, tag or commit of hibachirat-pirates-assets to pack
+        type: string
+        default: main
 
 permissions:
   contents: read
@@ -77,6 +85,8 @@ jobs:
     if: inputs.windows
     runs-on: windows-2022
     timeout-minutes: 180
+    outputs:
+      assets: ${{ steps.assets.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -91,12 +101,35 @@ jobs:
       - name: Build and package
         run: python build.py -b
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: happs-ai/hibachirat-pirates-assets
+          ref: ${{ inputs.assets }}
+          ssh-key: ${{ secrets.ASSETS_DEPLOY_KEY }}
+          path: assets
+          persist-credentials: false
+
+      # Pirates64.7z is the program alone; the assets' Assets\ folder (voice\, mods\) is added to a copy of it.
+      - name: Add the voices and art
+        id: assets
+        shell: bash
+        run: |
+          echo "sha=$(git -C assets rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          mkdir -p dist
+          cp release/Pirates64.7z dist/Pirates64-program.7z
+          mv release/Pirates64.7z dist/Pirates64.7z
+          cd assets
+          "/c/Program Files/7-Zip/7z.exe" a -t7z -mx=7 -mmt=on ../dist/Pirates64.7z Assets > /dev/null
+          cd ..
+          ls -l dist
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: windows
-          path: release/Pirates64.7z
+          path: dist/*.7z
           if-no-files-found: error
           retention-days: 14
+          compression-level: 0
 
   publish:
     name: Draft release
@@ -111,16 +144,20 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # Pirates64.7z -> Pirates64-1.3.1-rat.7z, so it is not mistaken for upstream's package.
+      # Pirates64.7z -> Pirates64-1.3.1-rat.7z (and -program), so they are not mistaken for upstream's package.
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.version }}
           NAME: ${{ needs.version.outputs.upstream }}-rat
+          ASSETS: ${{ needs.windows.outputs.assets }}
         run: |
           cd dist
           mv Pirates64.7z "Pirates64-$NAME.7z"
+          mv Pirates64-program.7z "Pirates64-$NAME-program.7z"
           sha256sum * > SHA256SUMS.txt
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
             --title "Pirates64 $NAME" \
-            --notes "hibachirat-pirates $TAG, on upstream Pirates64 ${NAME%-rat}. Built from $GITHUB_SHA." ./*
+            --notes "hibachirat-pirates $TAG, on upstream Pirates64 ${NAME%-rat}. Built from $GITHUB_SHA, with the voices and art of hibachirat-pirates-assets $ASSETS.
+
+          Pirates64-$NAME.7z: everything; unpack it into the Sid Meier's Pirates! folder. Pirates64-$NAME-program.7z: the program alone, for a player who already has this release's voices and art." ./*
