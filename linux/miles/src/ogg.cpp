@@ -9,7 +9,11 @@
 
 #define STB_VORBIS_NO_STDIO
 #define STB_VORBIS_NO_PUSHDATA_API
+// stb_vorbis defines its own __forceinline (the compatibility header's is kept around it).
+#pragma push_macro("__forceinline")
+#undef __forceinline
 #include "stb_vorbis.c"
+#pragma pop_macro("__forceinline")
 
 namespace {
 
