@@ -2,11 +2,13 @@
 # "Packages", "Run workflow", or `gh workflow run packages.yml --ref voice`). Nothing runs for pushes, tags or pull
 # requests, so nobody else can start a build. The fork is public: GitHub's standard runners cost nothing here.
 #
-# Windows is built today: the program (build.py -b) and the mod's voices and art from happs-ai/hibachirat-pirates-assets
-# (internal; read with a read-only deploy key, the secret ASSETS_DEPLOY_KEY), packed together into one 7z that unpacks
-# into the game folder, plus the program alone for a player who already has these assets. Linux x64 and macOS arm64
-# follow once the mod builds there (PIRATES_VOICE is on only in the Windows build so far, and their Miles has no Ogg
-# decoder).
+# Windows: the program (build.py -b) and the mod's voices and art from happs-ai/hibachirat-pirates-assets (internal;
+# read with a read-only deploy key, the secret ASSETS_DEPLOY_KEY), packed together into one 7z that unpacks into the game
+# folder, plus the program alone for a player who already has these assets.
+# Linux x86-64 (2026-12-18): upstream's AppImage (as in its release.yml), which takes the game data, Assets included,
+# from the player's own Pirates! folder; so the voices and art go in a 7z of their own (Assets\ only) that the player
+# unpacks into that folder. Not yet played on Linux: WSL's software Vulkan cannot run the game.
+# macOS arm64: later.
 #
 # What it can do: the build job checks out and compiles with a read-only token. With a version given, the last job
 # makes a *draft* release of this commit with the files attached; a draft is seen only by the repo's maintainers until
@@ -29,6 +31,10 @@ on:
         description: Windows x64 (Pirates64.7z)
         type: boolean
         default: true
+      linux:
+        description: Linux x86-64 (AppImage + the voices and art alone)
+        type: boolean
+        default: false
       version:
         description: Mod version for a draft release, rat-MAJOR.MINOR.PATCH, e.g. rat-0.7.0 (empty = artifacts only)
         type: string
@@ -131,10 +137,99 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+  linux:
+    name: Linux x86-64 (AppImage)
+    needs: [version]
+    if: inputs.linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    outputs:
+      assets: ${{ steps.assets.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends squashfs-tools p7zip-full
+          python -m pip install pillow
+
+      # From here to Package: upstream's release.yml. The build image (clang, SDL3, DXVK, vkd3d, FFmpeg built from
+      # source) is kept in the Actions cache until linux/docker changes.
+      - name: Restore the build image
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: build/docker-image.tar.zst
+          key: linux-build-image-${{ hashFiles('linux/docker/**') }}
+
+      - name: Build image
+        run: |
+          if [ -f build/docker-image.tar.zst ]; then
+            zstd -dc build/docker-image.tar.zst | docker load
+          else
+            docker build -t pirates64-linux-build linux/docker
+            mkdir -p build
+            docker save pirates64-linux-build | zstd -T0 -3 -o build/docker-image.tar.zst
+          fi
+
+      # linux/README.md, "Building".
+      - name: Build the game
+        run: |
+          python tools/gamebryo/port.py prepare
+          python linux/tools/enginepatch.py apply
+          python linux/tools/gensources.py
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:$PWD" -w "$PWD" pirates64-linux-build \
+            python3 linux/tools/casefix.py /usr/include/wine/wine/windows
+          linux/build.sh
+
+      - name: Package
+        run: linux/package/build-appimage.sh
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: happs-ai/hibachirat-pirates-assets
+          ref: ${{ inputs.assets }}
+          ssh-key: ${{ secrets.ASSETS_DEPLOY_KEY }}
+          path: assets
+          persist-credentials: false
+
+      # The AppImage, and the assets' Assets/ folder (voice/, mods/) alone, to unpack into the player's Pirates! folder.
+      - name: Pack the voices and art
+        id: assets
+        run: |
+          echo "sha=$(git -C assets rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          mkdir -p dist
+          mv release/*.AppImage dist/Pirates64-x86_64.AppImage
+          cd assets
+          7z a -t7z -mx=7 -mmt=on ../dist/Pirates64-assets.7z Assets > /dev/null
+          cd ..
+          ls -l dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: linux
+          path: |
+            dist/*.AppImage
+            dist/*.7z
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  # Made when every platform asked for was built (and at least one was).
   publish:
     name: Draft release
-    if: always() && inputs.version != '' && needs.windows.result == 'success'
-    needs: [version, windows]
+    if: >-
+      always() && inputs.version != '' && needs.version.result == 'success' &&
+      (needs.windows.result == 'success' || needs.linux.result == 'success') &&
+      needs.windows.result != 'failure' && needs.windows.result != 'cancelled' &&
+      needs.linux.result != 'failure' && needs.linux.result != 'cancelled'
+    needs: [version, windows, linux]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -144,20 +239,30 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # Pirates64.7z -> Pirates64-1.3.1-rat.7z (and -program), so they are not mistaken for upstream's package.
+      # Pirates64.7z -> Pirates64-1.3.1-rat.7z (and so on), so they are not mistaken for upstream's packages.
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.version }}
           NAME: ${{ needs.version.outputs.upstream }}-rat
-          ASSETS: ${{ needs.windows.outputs.assets }}
+          ASSETS: ${{ needs.windows.outputs.assets || needs.linux.outputs.assets }}
         run: |
           cd dist
-          mv Pirates64.7z "Pirates64-$NAME.7z"
-          mv Pirates64-program.7z "Pirates64-$NAME-program.7z"
+          notes="hibachirat-pirates $TAG, on upstream Pirates64 ${NAME%-rat}. Built from $GITHUB_SHA, with the voices and art of hibachirat-pirates-assets $ASSETS."
+          if [ -f Pirates64.7z ]; then
+            mv Pirates64.7z "Pirates64-$NAME.7z"
+            mv Pirates64-program.7z "Pirates64-$NAME-program.7z"
+            notes="$notes
+
+          Windows: Pirates64-$NAME.7z is everything; unpack it into the Sid Meier's Pirates! folder. Pirates64-$NAME-program.7z: the program alone, for a player who already has this release's voices and art."
+          fi
+          if [ -f Pirates64-x86_64.AppImage ]; then
+            mv Pirates64-x86_64.AppImage "Pirates64-$NAME-x86_64.AppImage"
+            mv Pirates64-assets.7z "Pirates64-$NAME-assets.7z"
+            notes="$notes
+
+          Linux x86-64: unpack Pirates64-$NAME-assets.7z (the voices and art) into your Sid Meier's Pirates! folder, then run Pirates64-$NAME-x86_64.AppImage (chmod +x first); on its first run it asks for that folder. Needs a Vulkan 1.3 graphics driver."
+          fi
           sha256sum * > SHA256SUMS.txt
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
-            --title "Pirates64 $NAME" \
-            --notes "hibachirat-pirates $TAG, on upstream Pirates64 ${NAME%-rat}. Built from $GITHUB_SHA, with the voices and art of hibachirat-pirates-assets $ASSETS.
-
-          Pirates64-$NAME.7z: everything; unpack it into the Sid Meier's Pirates! folder. Pirates64-$NAME-program.7z: the program alone, for a player who already has this release's voices and art." ./*
+            --title "Pirates64 $NAME" --notes "$notes" ./*
