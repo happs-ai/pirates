@@ -102,9 +102,10 @@ All of upstream's options are there. The mod adds three settings, saved in `Conf
 | Duels | Montalban, Raymondo, Mendoza, the Marquis' criminals, the famous pirates; the narrator between their lines | 1 each |
 | Your captain | Speaks the choice you pick in a box (about 85 lines: "Attack the town." becomes "To arms, lads! We take the town!"); his voice deepens and slows as he ages | 1 |
 
-What they say is the game's own text, word for word, with names and numbers filled in: towns, the 20 pirate havens,
-the famous pirates, villains, other captains' ships, sums of gold. Logbook news ("Word is, ...") is said in the voice
-of whoever is telling it.
+What they say is generally the game's own text, word for word, with names and numbers filled in: towns, the 20 pirate
+havens, the famous pirates, villains, other captains' ships, sums of gold. Logbook news ("Word is, ...") is said in
+the voice of whoever is telling it. A few lines differ slightly from the box: some small wording changes crept in,
+and some speakers leave out a ship's name. Your captain's replies are spoken lines written for him, not the menu text.
 
 Not voiced (the original's sounds play there as before): the merchant and the shipwright, sailing and sea battles,
 menus, Yes/No and the list of ports to sail to, battle commands, and the traveller's "(You currently have N gold)".
